@@ -51,8 +51,12 @@ pub enum CloseError {
     Other(String),
 }
 
+#[cfg(target_os = "linux")]
+pub mod linux;
 #[cfg(target_os = "macos")]
 pub mod macos;
+#[cfg(target_os = "windows")]
+pub mod windows;
 
 pub trait ProcessControl: Send {
     fn running(&self) -> Vec<RunningApp>;
