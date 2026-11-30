@@ -1,3 +1,4 @@
+pub mod blocker;
 pub mod format;
 pub mod session;
 pub mod settings;
