@@ -247,7 +247,9 @@ mod tests {
     fn countdown_deadline_during_sleep_is_interrupted() {
         let mut m = SessionManager::new();
         m.start(Mode::Countdown { minutes: 25 }, t0()).unwrap();
-        assert!(m.tick(t0() + CD::minutes(10)).is_none());
+        for min in 1..=10 {
+            assert!(m.tick(t0() + CD::minutes(min)).is_none());
+        }
         let s = m.tick(t0() + CD::minutes(60)).unwrap();
         assert_eq!(s.ended_at, t0() + CD::minutes(10));
         assert_eq!(s.end_reason, EndReason::Interrupted);
