@@ -1,0 +1,27 @@
+name: Feature request
+description: Suggest an idea
+labels: ["enhancement", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Heron Focus keeps a narrow scope on purpose: it blocks apps (not websites),
+        has no strict/lock-in mode, and has no accounts or cloud sync.
+        Please check that your idea fits before opening.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem are you trying to solve?
+      description: Describe the situation, not the solution yet.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What would you like to happen?
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you've considered

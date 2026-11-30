@@ -1,0 +1,25 @@
+# Rust / Tauri
+target/
+src-tauri/gen/
+src-tauri/target/
+
+# Node
+node_modules/
+dist/
+.vite/
+*.log
+
+# Editors and OS
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.swp
+
+# Env and secrets
+.env
+.env.*
+!.env.example
+*.p12
+*.p8
+*.mobileprovision
