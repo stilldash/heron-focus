@@ -1,3 +1,5 @@
+pub mod session;
+
 use tauri::Manager;
 
 #[cfg(target_os = "macos")]
