@@ -5,6 +5,13 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   check:
     strategy:
@@ -39,6 +46,9 @@ jobs:
 
       - name: Lint frontend
         run: npm run lint
+
+      - name: Build frontend
+        run: npm run build
 
       - name: Rust format
         run: cargo fmt --check

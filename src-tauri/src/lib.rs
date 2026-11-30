@@ -1,5 +1,13 @@
 use tauri::Manager;
 
+#[cfg(target_os = "macos")]
+fn configure_platform(app: &mut tauri::App) {
+    app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+}
+
+#[cfg(not(target_os = "macos"))]
+fn configure_platform(_app: &mut tauri::App) {}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -10,9 +18,7 @@ pub fn run() {
             }
         }))
         .setup(|app| {
-            #[cfg(target_os = "macos")]
-            app.set_activation_policy(tauri::ActivationPolicy::Accessory);
-            let _ = app;
+            configure_platform(app);
             Ok(())
         })
         .run(tauri::generate_context!())
