@@ -51,6 +51,9 @@ pub enum CloseError {
     Other(String),
 }
 
+#[cfg(target_os = "macos")]
+pub mod macos;
+
 pub trait ProcessControl: Send {
     fn running(&self) -> Vec<RunningApp>;
     fn request_quit(&self, app: &RunningApp) -> Result<(), CloseError>;
