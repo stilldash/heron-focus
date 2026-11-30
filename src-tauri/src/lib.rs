@@ -1,5 +1,6 @@
 pub mod format;
 pub mod session;
+pub mod settings;
 pub mod stats;
 
 use tauri::Manager;

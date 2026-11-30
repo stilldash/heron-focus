@@ -26,18 +26,24 @@ pub struct Stats {
     sessions: Vec<Session>,
 }
 
-fn to_io<E: std::error::Error + Send + Sync + 'static>(e: E) -> io::Error {
+pub(crate) fn to_io<E: std::error::Error + Send + Sync + 'static>(e: E) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, e)
 }
 
 /// Atomic write: temp file in the same dir, then rename over the target.
-fn write_atomic(dir: &Path, name: &str, bytes: &[u8]) -> Result<()> {
+pub(crate) fn write_atomic(dir: &Path, name: &str, bytes: &[u8]) -> Result<()> {
     std::fs::create_dir_all(dir)?;
     let tmp = dir.join(format!("{name}.tmp"));
     std::fs::write(&tmp, bytes)?;
     std::fs::rename(&tmp, dir.join(name)).inspect_err(|_| {
         let _ = std::fs::remove_file(&tmp);
     })
+}
+
+/// Move a corrupt data file aside as `<name>.bak-<unix secs>`.
+pub(crate) fn back_up_corrupt(dir: &Path, name: &str) -> Result<()> {
+    let unix = Local::now().timestamp();
+    std::fs::rename(dir.join(name), dir.join(format!("{name}.bak-{unix}")))
 }
 
 impl Stats {
@@ -49,8 +55,7 @@ impl Stats {
             Ok(bytes) => match serde_json::from_slice::<Vec<Session>>(&bytes) {
                 Ok(v) => v,
                 Err(_) => {
-                    let unix = Local::now().timestamp();
-                    std::fs::rename(&path, dir.join(format!("{SESSIONS_FILE}.bak-{unix}")))?;
+                    back_up_corrupt(dir, SESSIONS_FILE)?;
                     Vec::new()
                 }
             },
