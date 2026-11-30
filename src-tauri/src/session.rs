@@ -113,14 +113,20 @@ impl SessionManager {
     pub fn tick(&mut self, now: DateTime<Local>) -> Option<Session> {
         let a = self.active.as_mut()?;
         let gap = (now - a.last_tick).to_std().unwrap_or(Duration::ZERO);
-        // A reached deadline wins over a long gap: the countdown finished at
-        // its exact deadline, which is never later than `now`.
-        let (ended_at, end_reason) = match deadline(a) {
-            Some(d) if now >= d => (d, EndReason::Completed),
-            _ if gap > MAX_TICK_GAP => (a.last_tick, EndReason::Interrupted),
-            _ => {
-                a.last_tick = now;
-                return None;
+        // Sleep is not focus: a long gap ends the session at the last tick.
+        let (ended_at, end_reason) = if gap > MAX_TICK_GAP {
+            match deadline(a) {
+                Some(d) if a.last_tick >= d => (d, EndReason::Completed),
+                Some(d) => (a.last_tick.min(d), EndReason::Interrupted),
+                None => (a.last_tick, EndReason::Interrupted),
+            }
+        } else {
+            match deadline(a) {
+                Some(d) if now >= d => (d, EndReason::Completed),
+                _ => {
+                    a.last_tick = now;
+                    return None;
+                }
             }
         };
         let a = self.active.take()?;
@@ -228,10 +234,23 @@ mod tests {
     fn countdown_completes_exactly_at_deadline() {
         let mut m = SessionManager::new();
         m.start(Mode::Countdown { minutes: 25 }, t0()).unwrap();
+        for min in 1..=24 {
+            assert!(m.tick(t0() + CD::minutes(min)).is_none());
+        }
         let s = m.tick(t0() + CD::minutes(25) + CD::seconds(1)).unwrap();
         assert_eq!(s.ended_at, t0() + CD::minutes(25));
         assert_eq!(s.end_reason, EndReason::Completed);
         assert!(!m.is_running());
+    }
+
+    #[test]
+    fn countdown_deadline_during_sleep_is_interrupted() {
+        let mut m = SessionManager::new();
+        m.start(Mode::Countdown { minutes: 25 }, t0()).unwrap();
+        assert!(m.tick(t0() + CD::minutes(10)).is_none());
+        let s = m.tick(t0() + CD::minutes(60)).unwrap();
+        assert_eq!(s.ended_at, t0() + CD::minutes(10));
+        assert_eq!(s.end_reason, EndReason::Interrupted);
     }
 
     #[test]
