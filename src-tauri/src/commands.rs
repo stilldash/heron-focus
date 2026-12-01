@@ -7,7 +7,7 @@ use tauri_plugin_autostart::ManagerExt;
 use crate::apps::{self, CandidateApp};
 use crate::runtime::{self, AppState, StatusPayload};
 use crate::session::Mode;
-use crate::settings::{BlockedApp, Settings};
+use crate::settings::{check_goal, check_presets, BlockedApp, Settings};
 
 type Res<T> = Result<T, String>;
 
@@ -35,6 +35,22 @@ pub fn stop(app: &AppHandle) {
     }
 }
 
+/// Global shortcut: start a stopwatch when idle, stop when running.
+pub fn toggle(app: &AppHandle) {
+    let running = app.state::<AppState>().session.lock().unwrap().is_running();
+    if running {
+        stop(app);
+    } else if let Err(e) = start(app, Mode::Stopwatch) {
+        eprintln!("heron: shortcut start failed: {e}");
+    }
+}
+
+/// Push a fresh status (presets, goal, week) to the panel after a settings change.
+fn emit_status(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    let _ = app.emit("status", runtime::payload_now(&state, Local::now()));
+}
+
 #[tauri::command]
 pub fn start_session(app: AppHandle, mode: Mode) -> Res<()> {
     start(&app, mode)
@@ -59,6 +75,51 @@ pub fn set_blocked(state: State<'_, AppState>, apps: Vec<BlockedApp>) -> Res<()>
 }
 
 #[tauri::command]
+pub fn set_presets(app: AppHandle, presets: [u32; 2]) -> Res<()> {
+    check_presets(presets)?;
+    {
+        let state = app.state::<AppState>();
+        let mut settings = state.settings.lock().unwrap();
+        settings.presets = presets;
+        settings.save(&state.dir).map_err(|e| e.to_string())?;
+    }
+    crate::tray::set_presets(&app, presets);
+    emit_status(&app);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn set_daily_goal(app: AppHandle, minutes: u32) -> Res<()> {
+    check_goal(minutes)?;
+    {
+        let state = app.state::<AppState>();
+        let mut settings = state.settings.lock().unwrap();
+        settings.daily_goal_minutes = minutes;
+        settings.save(&state.dir).map_err(|e| e.to_string())?;
+    }
+    emit_status(&app);
+    Ok(())
+}
+
+/// Async so plugin calls that hop to the main thread never run on it.
+#[tauri::command]
+pub async fn set_shortcut(app: AppHandle, shortcut: Option<String>) -> Res<()> {
+    crate::shortcut::change(&app, shortcut)
+}
+
+#[tauri::command]
+pub async fn pause_shortcut(app: AppHandle, paused: bool) -> Res<()> {
+    crate::shortcut::pause(&app, paused);
+    Ok(())
+}
+
+/// Why the saved shortcut isn't active, if it isn't.
+#[tauri::command]
+pub fn shortcut_error(app: AppHandle) -> Res<Option<String>> {
+    Ok(crate::shortcut::error(&app))
+}
+
+#[tauri::command]
 pub fn list_candidate_apps() -> Res<Vec<CandidateApp>> {
     Ok(apps::candidate_apps())
 }
@@ -70,6 +131,13 @@ pub fn app_from_path(path: String) -> Res<Option<CandidateApp>> {
 
 #[tauri::command]
 pub fn set_launch_at_login(app: AppHandle, state: State<'_, AppState>, enabled: bool) -> Res<()> {
+    if enabled {
+        if let Ok(exe) = std::env::current_exe() {
+            if let Some(problem) = launch_location_problem(&exe, exe.exists()) {
+                return Err(problem.to_string());
+            }
+        }
+    }
     let launcher = app.autolaunch();
     if enabled {
         launcher.enable()
@@ -95,4 +163,49 @@ pub fn show_settings(app: &AppHandle) -> Res<()> {
 #[tauri::command]
 pub fn open_settings(app: AppHandle) -> Res<()> {
     show_settings(&app)
+}
+
+/// Why "open at login" can't point at this copy of the app, if it can't.
+/// A login item records the app's current path, so a copy that was deleted,
+/// or one running from a mounted disk image or macOS App Translocation,
+/// would leave a login item that never starts.
+pub fn launch_location_problem(exe: &std::path::Path, exists: bool) -> Option<&'static str> {
+    let path = exe.to_string_lossy();
+    if !exists {
+        return Some("This copy of Heron Focus was moved or replaced. Quit Heron and open it again, then turn this on.");
+    }
+    if path.starts_with("/Volumes/") || path.contains("/AppTranslocation/") {
+        return Some("Move Heron Focus to your Applications folder and open it from there, then turn this on.");
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::launch_location_problem;
+    use std::path::Path;
+
+    #[test]
+    fn installed_app_can_open_at_login() {
+        let exe = Path::new("/Applications/Heron Focus.app/Contents/MacOS/heron-focus");
+        assert_eq!(launch_location_problem(exe, true), None);
+    }
+
+    #[test]
+    fn deleted_copy_is_refused() {
+        let exe = Path::new("/Users/a/build/Heron Focus.app/Contents/MacOS/heron-focus");
+        assert!(launch_location_problem(exe, false)
+            .unwrap()
+            .contains("moved or replaced"));
+    }
+
+    #[test]
+    fn disk_image_and_translocated_copies_are_refused() {
+        for p in [
+            "/Volumes/Heron Focus/Heron Focus.app/Contents/MacOS/heron-focus",
+            "/private/var/folders/x/T/AppTranslocation/ABC/d/Heron Focus.app/Contents/MacOS/heron-focus",
+        ] {
+            assert!(launch_location_problem(Path::new(p), true).unwrap().contains("Applications"));
+        }
+    }
 }

@@ -40,6 +40,15 @@ pub fn toast_text(app: &str, status: &Running) -> String {
     }
 }
 
+/// A day's total for the week chart tooltip: "0 min" when nothing was recorded.
+pub fn day_label(d: Duration) -> String {
+    if d.is_zero() {
+        "0 min".to_string()
+    } else {
+        minutes_label(d)
+    }
+}
+
 pub fn total_label(d: Duration) -> String {
     if d.as_secs() < 60 {
         "Today: 0 min".to_string()

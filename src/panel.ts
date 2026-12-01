@@ -2,6 +2,7 @@ import "./style.css";
 import {
   clock,
   getStatus,
+  minutesLabel,
   onStatus,
   openSettings,
   startSession,
@@ -11,7 +12,14 @@ import {
 
 const app = document.getElementById("app") as HTMLElement;
 
-let current: StatusPayload = { status: { state: "idle" }, today: "Today: 0 min" };
+let current: StatusPayload = {
+  status: { state: "idle" },
+  today: "Today: 0 min",
+  todaySecs: 0,
+  goalMinutes: 0,
+  presets: [25, 50],
+  week: [],
+};
 let receivedAt = performance.now();
 let timeEl: HTMLElement | null = null;
 let barEl: HTMLElement | null = null;
@@ -107,11 +115,83 @@ function idleView(main: HTMLElement) {
   if (import.meta.env.DEV) {
     presets.append(button("1 min", "pill", () => run(startSession({ kind: "countdown", minutes: 1 }))));
   }
-  presets.append(
-    button("25 min", "pill", () => run(startSession({ kind: "countdown", minutes: 25 }))),
-    button("50 min", "pill", () => run(startSession({ kind: "countdown", minutes: 50 }))),
-  );
+  for (const minutes of current.presets) {
+    presets.append(
+      button(`${minutes} min`, "pill", () => run(startSession({ kind: "countdown", minutes }))),
+    );
+  }
   main.append(start, presets);
+  if (current.week.length === 7) main.append(weekChart());
+}
+
+const svg = (tag: string, attrs: Record<string, string | number>): SVGElement => {
+  const e = document.createElementNS(SVG_NS, tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, String(v));
+  return e;
+};
+
+/** Seven quiet bars, today rightmost; the goal (if any) as a faint line. */
+function weekChart(): HTMLElement {
+  const wrap = el("section", "week");
+  wrap.setAttribute("aria-label", "This week");
+  const goalSecs = current.goalMinutes * 60;
+  const max = Math.max(3600, goalSecs, ...current.week.map((d) => d.secs));
+  const bars = el("div", "bars");
+  if (goalSecs > 0) {
+    const line = el("div", "goal-line");
+    line.style.bottom = `${(goalSecs / max) * 100}%`;
+    line.title = `Goal · ${minutesLabel(current.goalMinutes)}`;
+    bars.append(line);
+  }
+  const days = el("div", "days");
+  current.week.forEach((d, i) => {
+    const today = i === current.week.length - 1;
+    const col = el("div", today ? "col now" : "col");
+    col.title = d.label;
+    col.setAttribute("aria-label", d.label);
+    const bar = el("div", d.secs >= 60 ? "bar-v" : "bar-v zero");
+    if (d.secs >= 60) bar.style.height = `${Math.max(6, (d.secs / max) * 100)}%`;
+    col.append(bar);
+    bars.append(col);
+    const initial = el("span", today ? "now" : "", d.initial);
+    initial.title = d.label;
+    days.append(initial);
+  });
+  wrap.append(bars, days);
+  return wrap;
+}
+
+/** A thin ring showing today against the daily goal; filled once reached. */
+function goalRing(): SVGSVGElement | null {
+  const goal = current.goalMinutes * 60;
+  if (goal <= 0) return null;
+  const frac = Math.min(1, current.todaySecs / goal);
+  const done = frac >= 1;
+  const r = 6;
+  const c = 2 * Math.PI * r;
+  const ring = document.createElementNS(SVG_NS, "svg");
+  ring.setAttribute("viewBox", "0 0 16 16");
+  ring.setAttribute("class", done ? "ring done" : "ring");
+  ring.setAttribute("aria-hidden", "true");
+  ring.append(svg("circle", { class: "ring-track", cx: 8, cy: 8, r }));
+  if (done) {
+    ring.append(
+      svg("circle", { class: "ring-fill", cx: 8, cy: 8, r: r + 1 }),
+      svg("path", { class: "ring-check", d: "M5.4 8.2l1.8 1.8 3.4-3.6" }),
+    );
+  } else if (frac > 0) {
+    ring.append(
+      svg("circle", {
+        class: "ring-progress",
+        cx: 8,
+        cy: 8,
+        r,
+        "stroke-dasharray": `${(frac * c).toFixed(2)} ${c.toFixed(2)}`,
+        transform: "rotate(-90 8 8)",
+      }),
+    );
+  }
+  return ring;
 }
 
 function runningView(main: HTMLElement) {
@@ -142,9 +222,18 @@ function runningView(main: HTMLElement) {
 function footer(): HTMLElement {
   const f = document.createElement("footer");
   const today = el("span", "today");
+  const ring = goalRing();
+  if (ring) {
+    today.append(ring);
+    const goal = minutesLabel(current.goalMinutes);
+    today.title =
+      current.todaySecs >= current.goalMinutes * 60
+        ? `Daily goal of ${goal} reached`
+        : `${minutesLabel(current.todaySecs / 60)} of ${goal} goal`;
+  }
   const m = /^Today:\s*(.*)$/.exec(current.today);
   if (m) today.append(el("span", "label", "Today"), el("span", "value", m[1]));
-  else today.textContent = current.today;
+  else today.append(document.createTextNode(current.today));
   const gear = button("", "gear", () => run(openSettings()), icon("glyph", "0 0 24 24", GEAR));
   gear.setAttribute("aria-label", "Settings");
   gear.title = "Settings";
@@ -161,9 +250,12 @@ function render() {
   app.replaceChildren(header(), main, footer());
 }
 
+/** Everything that changes the layout; running seconds only tick. */
 function shapeKey(p: StatusPayload): string {
   const s = p.status;
-  return s.state === "running" ? `running|${JSON.stringify(s.mode)}|${p.today}` : `idle|${p.today}`;
+  const run = s.state === "running" ? `running|${JSON.stringify(s.mode)}` : "idle";
+  const week = p.week.map((d) => Math.floor(d.secs / 60)).join(",");
+  return `${run}|${p.today}|${p.presets.join(",")}|${p.goalMinutes}|${week}`;
 }
 
 function apply(p: StatusPayload) {

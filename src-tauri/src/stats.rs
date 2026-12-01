@@ -4,7 +4,7 @@ use std::io::{self, Result};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use chrono::{DateTime, Local, TimeZone};
+use chrono::{DateTime, Days, Local, NaiveDate, TimeZone};
 use serde::{Deserialize, Serialize};
 
 use crate::session::{EndReason, Mode, Running, Session};
@@ -85,15 +85,42 @@ impl Stats {
 
     /// Sum of overlap of every session (and the running one) with `[local midnight, now]`.
     pub fn today_total(&self, now: DateTime<Local>, running: Option<&Running>) -> Duration {
-        let Some(midnight) = now
-            .date_naive()
-            .and_hms_opt(0, 0, 0)
-            .and_then(|m| Local.from_local_datetime(&m).earliest())
-        else {
+        let Some(midnight) = local_midnight(now.date_naive()) else {
             return Duration::ZERO;
         };
+        self.focus_between(midnight, now, now, running)
+    }
+
+    /// Focus time on each of the last 7 local days, oldest first, today last.
+    /// Each day is `[its midnight, next midnight)`, cut at `now`; sessions
+    /// crossing midnight are split, as in `today_total`.
+    pub fn week_totals(&self, now: DateTime<Local>, running: Option<&Running>) -> [Duration; 7] {
+        let today = now.date_naive();
+        std::array::from_fn(|i| {
+            let back = 6 - i as u64;
+            let Some(day) = today.checked_sub_days(Days::new(back)) else {
+                return Duration::ZERO;
+            };
+            let start = local_midnight(day);
+            let end = day.succ_opt().and_then(local_midnight).map(|e| e.min(now));
+            match (start, end) {
+                (Some(s), Some(e)) => self.focus_between(s, e, now, running),
+                (Some(s), None) => self.focus_between(s, now, now, running),
+                _ => Duration::ZERO,
+            }
+        })
+    }
+
+    /// Overlap of finished sessions, plus the running one up to `now`, with `[from, to]`.
+    fn focus_between(
+        &self,
+        from: DateTime<Local>,
+        to: DateTime<Local>,
+        now: DateTime<Local>,
+        running: Option<&Running>,
+    ) -> Duration {
         let overlap = |start: DateTime<Local>, end: DateTime<Local>| {
-            let (s, e) = (start.max(midnight), end.min(now));
+            let (s, e) = (start.max(from), end.min(to));
             (e - s).to_std().unwrap_or(Duration::ZERO)
         };
         let done: Duration = self
@@ -103,6 +130,12 @@ impl Stats {
             .sum();
         done + running.map_or(Duration::ZERO, |r| overlap(r.started_at, now))
     }
+}
+
+/// Start of a local calendar day (the earliest instant if DST makes it ambiguous).
+fn local_midnight(day: NaiveDate) -> Option<DateTime<Local>> {
+    day.and_hms_opt(0, 0, 0)
+        .and_then(|m| Local.from_local_datetime(&m).earliest())
 }
 
 pub fn write_heartbeat(
@@ -270,6 +303,73 @@ mod tests {
         let y = at(9, 0) - CD::days(1);
         s.append(sess(y, y + CD::hours(2))).unwrap();
         assert_eq!(s.today_total(at(12, 0), None), Duration::ZERO);
+    }
+
+    fn mins(m: u64) -> Duration {
+        Duration::from_secs(m * 60)
+    }
+
+    fn mem(sessions: Vec<Session>) -> Stats {
+        Stats {
+            dir: PathBuf::new(),
+            sessions,
+        }
+    }
+
+    #[test]
+    fn week_totals_empty_history() {
+        assert_eq!(
+            mem(vec![]).week_totals(at(12, 0), None),
+            [Duration::ZERO; 7]
+        );
+    }
+
+    #[test]
+    fn week_totals_places_days_oldest_first() {
+        let d = |n: i64| CD::days(n);
+        let s = mem(vec![
+            sess(at(9, 0) - d(6), at(9, 10) - d(6)),
+            sess(at(9, 0) - d(2), at(10, 0) - d(2)),
+            sess(at(9, 0), at(9, 30)),
+            // Older than the window: ignored.
+            sess(at(9, 0) - d(7), at(11, 0) - d(7)),
+        ]);
+        let w = s.week_totals(at(12, 0), Some(&running(at(11, 50))));
+        assert_eq!(
+            w,
+            [
+                mins(10),
+                Duration::ZERO,
+                Duration::ZERO,
+                Duration::ZERO,
+                mins(60),
+                Duration::ZERO,
+                mins(40),
+            ]
+        );
+        assert_eq!(w[6], s.today_total(at(12, 0), Some(&running(at(11, 50)))));
+    }
+
+    #[test]
+    fn week_totals_split_sessions_across_midnight() {
+        // 23:40 two days ago -> 00:30 yesterday, and 23:50 yesterday -> 00:20 today.
+        let s = mem(vec![
+            sess(at(23, 40) - CD::days(2), at(0, 30) - CD::days(1)),
+            sess(at(23, 50) - CD::days(1), at(0, 20)),
+        ]);
+        let w = s.week_totals(at(8, 0), None);
+        assert_eq!(w[4], mins(20));
+        assert_eq!(w[5], mins(30) + mins(10));
+        assert_eq!(w[6], mins(20));
+        assert_eq!(w[..4], [Duration::ZERO; 4]);
+    }
+
+    #[test]
+    fn week_totals_split_running_session_across_midnight() {
+        let r = running(at(23, 30) - CD::days(1));
+        let w = mem(vec![]).week_totals(at(0, 45), Some(&r));
+        assert_eq!(w[5], mins(30));
+        assert_eq!(w[6], mins(45));
     }
 
     #[test]
