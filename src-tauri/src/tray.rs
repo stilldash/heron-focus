@@ -13,8 +13,16 @@ use crate::commands;
 use crate::session::Mode;
 
 const TRAY_ID: &str = "main";
+// macOS renders the black glyph as a template (tinted by the menu bar). Other
+// platforms have no templates, so they get a light glyph on a dark square.
+#[cfg(target_os = "macos")]
 const IDLE_PNG: &[u8] = include_bytes!("../icons/tray/idle.png");
+#[cfg(target_os = "macos")]
 const RUNNING_PNG: &[u8] = include_bytes!("../icons/tray/running.png");
+#[cfg(not(target_os = "macos"))]
+const IDLE_PNG: &[u8] = include_bytes!("../icons/tray/idle-dark.png");
+#[cfg(not(target_os = "macos"))]
+const RUNNING_PNG: &[u8] = include_bytes!("../icons/tray/running-dark.png");
 /// A click on the tray blurs (hides) the panel first; ignore the show that
 /// would immediately follow so the click acts as a toggle.
 const REOPEN_GUARD: Duration = Duration::from_millis(250);
@@ -80,7 +88,15 @@ pub fn init(app: &AppHandle) -> tauri::Result<()> {
             }
         });
     if let Some(img) = icon(false) {
-        builder = builder.icon_templated(img);
+        // macOS: template (tinted by the menu bar). Elsewhere: plain, non-template icon.
+        #[cfg(target_os = "macos")]
+        {
+            builder = builder.icon_templated(img);
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            builder = builder.icon(img);
+        }
     }
     builder.build(app)?;
     Ok(())
@@ -138,6 +154,9 @@ pub fn set_running(app: &AppHandle, running: bool) {
     }
     if let (Some(tray), Some(img)) = (app.tray_by_id(TRAY_ID), icon(running)) {
         // Templated keeps the macOS menu-bar tinting after the swap.
+        #[cfg(target_os = "macos")]
         let _ = tray.set_icon_templated(Some(img));
+        #[cfg(not(target_os = "macos"))]
+        let _ = tray.set_icon(Some(img));
     }
 }
