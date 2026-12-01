@@ -103,10 +103,16 @@ pub fn status_key(p: &StatusPayload) -> (Option<(DateTime<Local>, u64)>, String)
     (run, p.today.clone())
 }
 
-/// Append to stats; failures are logged, never fatal.
-fn record(stats: &mut Stats, session: &Session) {
-    if let Err(e) = stats.append(session.clone()) {
-        eprintln!("heron: failed to save session: {e}");
+/// Append to stats; failures are logged, never fatal. Returns whether the
+/// session was saved: callers clear the heartbeat only then, so a failed save
+/// can still be recovered from it on the next launch.
+fn record(stats: &mut Stats, session: &Session) -> bool {
+    match stats.append(session.clone()) {
+        Ok(()) => true,
+        Err(e) => {
+            eprintln!("heron: failed to save session: {e}");
+            false
+        }
     }
 }
 
@@ -122,9 +128,10 @@ pub fn step<C: ProcessControl>(
         let mut session = state.session.lock().unwrap();
         let ended = session.tick(now);
         if let Some(s) = &ended {
-            record(&mut state.stats.lock().unwrap(), s);
             // Under the session lock so a fresh start's heartbeat survives.
-            clear_hb(&state.dir);
+            if record(&mut state.stats.lock().unwrap(), s) {
+                clear_hb(&state.dir);
+            }
         }
         let status = session.status(now);
         if let Status::Running(r) = &status {
@@ -199,8 +206,9 @@ pub fn stop_now(state: &AppState, now: DateTime<Local>) -> Option<Session> {
     let mut session = state.session.lock().unwrap();
     let ended = session.tick(now).or_else(|| session.stop(now));
     if let Some(s) = &ended {
-        record(&mut state.stats.lock().unwrap(), s);
-        clear_hb(&state.dir);
+        if record(&mut state.stats.lock().unwrap(), s) {
+            clear_hb(&state.dir);
+        }
     }
     ended
 }
@@ -209,7 +217,9 @@ pub fn init_state(dir: PathBuf) -> std::io::Result<AppState> {
     std::fs::create_dir_all(&dir)?;
     let mut stats = Stats::load(&dir)?;
     if let Some(s) = stats::recover(&dir) {
-        record(&mut stats, &s);
+        if record(&mut stats, &s) {
+            clear_hb(&dir);
+        }
     }
     Ok(AppState {
         session: Mutex::new(SessionManager::new()),
@@ -436,6 +446,18 @@ mod tests {
     }
 
     #[test]
+    fn failed_save_keeps_the_heartbeat() {
+        let (tmp, state, ..) = fixture();
+        start_now(&state, Mode::Stopwatch, t0()).unwrap();
+        // A directory where sessions.json should go makes the atomic rename fail.
+        std::fs::create_dir(tmp.path().join("sessions.json")).unwrap();
+        let s = stop_now(&state, t0() + CD::minutes(5)).unwrap();
+        assert_eq!(s.end_reason, EndReason::Stopped);
+        assert!(state.stats.lock().unwrap().sessions().is_empty());
+        assert!(tmp.path().join("heartbeat.json").exists());
+    }
+
+    #[test]
     fn init_recovers_interrupted_session() {
         let tmp = TempDir::new().unwrap();
         stats::write_heartbeat(tmp.path(), t0(), Mode::Stopwatch, t0() + CD::minutes(4)).unwrap();
@@ -443,6 +465,7 @@ mod tests {
         let stats = state.stats.lock().unwrap();
         assert_eq!(stats.sessions().len(), 1);
         assert_eq!(stats.sessions()[0].end_reason, EndReason::Interrupted);
+        assert!(!tmp.path().join("heartbeat.json").exists());
     }
 
     #[test]

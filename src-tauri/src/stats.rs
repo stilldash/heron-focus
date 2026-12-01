@@ -127,18 +127,24 @@ pub fn clear_heartbeat(dir: &Path) -> Result<()> {
     }
 }
 
-/// Turn a leftover heartbeat into an Interrupted session and delete the heartbeat.
+/// Turn a leftover heartbeat into an Interrupted session. An unusable
+/// (corrupt or zero-length) heartbeat is deleted; one that yields a session is
+/// left in place, and the caller clears it once the session is saved.
 pub fn recover(dir: &Path) -> Option<Session> {
     let bytes = std::fs::read(dir.join(HEARTBEAT_FILE)).ok()?;
-    let hb = serde_json::from_slice::<Heartbeat>(&bytes).ok();
-    let _ = clear_heartbeat(dir);
-    let hb = hb?;
-    (hb.at > hb.started_at).then_some(Session {
-        started_at: hb.started_at,
-        ended_at: hb.at,
-        mode: hb.mode,
-        end_reason: EndReason::Interrupted,
-    })
+    let session = serde_json::from_slice::<Heartbeat>(&bytes)
+        .ok()
+        .filter(|hb| hb.at > hb.started_at)
+        .map(|hb| Session {
+            started_at: hb.started_at,
+            ended_at: hb.at,
+            mode: hb.mode,
+            end_reason: EndReason::Interrupted,
+        });
+    if session.is_none() {
+        let _ = clear_heartbeat(dir);
+    }
+    session
 }
 
 #[cfg(test)]
@@ -281,7 +287,9 @@ mod tests {
         assert_eq!(s.ended_at, at(9, 12));
         assert_eq!(s.mode, Mode::Countdown { minutes: 25 });
         assert_eq!(s.end_reason, EndReason::Interrupted);
-        assert!(!d.path().join("heartbeat.json").exists());
+        // Kept until the caller has saved the session.
+        assert!(d.path().join("heartbeat.json").exists());
+        clear_heartbeat(d.path()).unwrap();
         assert!(recover(d.path()).is_none());
     }
 
