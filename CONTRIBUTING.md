@@ -41,15 +41,17 @@ or retried on the next sweep. Never add `SIGKILL`, `TerminateProcess` or `kill -
 paths: users must not lose unsaved work. The app also never touches itself, the OS shell
 or system processes.
 
-## Cutting a release
+## Releases
 
-1. Bump the version in `src-tauri/tauri.conf.json`, `package.json` and
-   `src-tauri/Cargo.toml` (keep them equal).
-2. In `CHANGELOG.md`, rename the version heading (e.g. `## [0.1.0] - Unreleased`) to the
-   release date, and keep an empty `## [Unreleased]` section on top.
-3. Commit, then tag and push: `git tag vX.Y.Z && git push origin vX.Y.Z`.
-4. The Release workflow builds macOS, Windows and Linux and creates a **draft** GitHub
-   Release. Review the assets and notes, then publish it.
+Releases are continuous. Every push to `main` (except docs-only changes: `*.md`, `docs/`,
+`site/`, `LICENSE`, issue templates) runs the Release workflow, which builds macOS,
+Windows and Linux with version `0.1.<run number>` and publishes GitHub Release
+`v0.1.<run number>` as the latest one. The version is injected at build time, so no files
+need a version bump. If any platform fails, nothing is published. The website reads the
+latest release to offer downloads.
+
+To build a specific version instead, push a `v*` tag (or run the workflow manually with a
+tag); that build uses the tag's version.
 
 ## Pull requests
 
