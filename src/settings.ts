@@ -64,13 +64,20 @@ function addApp(app: { id: string; name: string }) {
   void persist([...settings.blocked, { id: app.id, name: app.name }]);
 }
 
+function defaultPathForOs(): { defaultPath?: string } {
+  const ua = navigator.userAgent;
+  if (ua.includes("Mac")) return { defaultPath: "/Applications" };
+  if (ua.includes("Windows")) return {};
+  return { defaultPath: "/usr/share/applications" };
+}
+
 async function browse() {
   message = "";
   try {
     const picked = await open({
       multiple: false,
       directory: false,
-      defaultPath: "/usr/share/applications",
+      ...defaultPathForOs(),
       filters: [{ name: "Applications", extensions: ["app", "exe", "desktop"] }],
     });
     if (typeof picked !== "string") return;
@@ -122,6 +129,12 @@ function blockedSection(): HTMLElement {
   return section;
 }
 
+function closePicker() {
+  picking = false;
+  query = "";
+  render();
+}
+
 function pickerSection(): HTMLElement {
   const section = el("section", "picker");
   const input = el("input", "search");
@@ -155,7 +168,11 @@ function pickerSection(): HTMLElement {
     fill();
   });
   fill();
-  section.append(input, list);
+  const done = button("Done", "", closePicker);
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") closePicker();
+  });
+  section.append(input, list, done);
   queueMicrotask(() => input.focus());
   return section;
 }
@@ -206,5 +223,17 @@ async function init() {
   }
   render();
 }
+
+window.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && picking) closePicker();
+});
+
+// The window is hidden and reused: refresh state and reset the picker on show.
+window.addEventListener("focus", () => {
+  picking = false;
+  query = "";
+  message = "";
+  void init();
+});
 
 void init();
