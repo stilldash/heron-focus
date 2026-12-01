@@ -174,7 +174,20 @@ jobs:
             fi
           done
 
-      - uses: tauri-apps/tauri-action@v1
+      # On Linux the bundler downloads a GStreamer plugin that intermittently fails its
+      # hash check, so a failed Linux build gets one more attempt before the job fails.
+      - id: build
+        uses: tauri-apps/tauri-action@v1
+        continue-on-error: ${{ runner.os == 'Linux' }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          releaseId: ${{ needs.prepare.outputs.release_id }}
+          args: ${{ matrix.args }} --config '{"version":"${{ needs.prepare.outputs.version }}"}'
+
+      - name: Retry build (Linux)
+        if: steps.build.outcome == 'failure'
+        uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
