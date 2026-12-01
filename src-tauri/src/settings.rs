@@ -1,6 +1,8 @@
-//! User settings: apps to block during focus, plus two prefs.
+//! User settings: apps to block during focus, countdown presets, the global
+//! shortcut, the daily goal and two prefs.
 
 use std::io::Result;
+use std::ops::RangeInclusive;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -9,6 +11,15 @@ use crate::stats::{back_up_corrupt, to_io, write_atomic};
 
 const SETTINGS_FILE: &str = "settings.json";
 
+/// Countdown presets shown as the two pills in the panel and in the tray menu.
+pub const DEFAULT_PRESETS: [u32; 2] = [25, 50];
+pub const PRESET_RANGE: RangeInclusive<u32> = 1..=180;
+/// Start/Stop from anywhere. `None` turns it off.
+pub const DEFAULT_SHORTCUT: &str = "CommandOrControl+Alt+F";
+pub const DEFAULT_GOAL_MINUTES: u32 = 180;
+/// 0 turns the goal off; 16 h is the ceiling.
+pub const GOAL_RANGE: RangeInclusive<u32> = 0..=960;
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BlockedApp {
@@ -16,12 +27,52 @@ pub struct BlockedApp {
     pub name: String,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
     pub blocked: Vec<BlockedApp>,
     pub launch_at_login: bool,
     pub onboarding_done: bool,
+    pub presets: [u32; 2],
+    pub shortcut: Option<String>,
+    pub daily_goal_minutes: u32,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            blocked: Vec::new(),
+            launch_at_login: false,
+            onboarding_done: false,
+            presets: DEFAULT_PRESETS,
+            shortcut: Some(DEFAULT_SHORTCUT.to_string()),
+            daily_goal_minutes: DEFAULT_GOAL_MINUTES,
+        }
+    }
+}
+
+/// Readable error for a preset outside `PRESET_RANGE`.
+pub fn check_presets(presets: [u32; 2]) -> std::result::Result<(), String> {
+    match presets.iter().find(|m| !PRESET_RANGE.contains(m)) {
+        Some(m) => Err(format!(
+            "Countdowns can be {} to {} minutes, not {m}.",
+            PRESET_RANGE.start(),
+            PRESET_RANGE.end()
+        )),
+        None => Ok(()),
+    }
+}
+
+/// Readable error for a goal outside `GOAL_RANGE`.
+pub fn check_goal(minutes: u32) -> std::result::Result<(), String> {
+    if GOAL_RANGE.contains(&minutes) {
+        Ok(())
+    } else {
+        Err(format!(
+            "The daily goal can be at most {} hours.",
+            GOAL_RANGE.end() / 60
+        ))
+    }
 }
 
 impl Settings {
@@ -30,10 +81,29 @@ impl Settings {
         let Ok(bytes) = std::fs::read(dir.join(SETTINGS_FILE)) else {
             return Self::default();
         };
-        serde_json::from_slice(&bytes).unwrap_or_else(|_| {
+        let mut settings: Self = serde_json::from_slice(&bytes).unwrap_or_else(|_| {
             let _ = back_up_corrupt(dir, SETTINGS_FILE);
             Self::default()
-        })
+        });
+        settings.sanitize();
+        settings
+    }
+
+    /// Out-of-range values from a hand-edited file fall back to defaults.
+    fn sanitize(&mut self) {
+        if check_presets(self.presets).is_err() {
+            self.presets = DEFAULT_PRESETS;
+        }
+        if check_goal(self.daily_goal_minutes).is_err() {
+            self.daily_goal_minutes = DEFAULT_GOAL_MINUTES;
+        }
+        if self
+            .shortcut
+            .as_deref()
+            .is_some_and(|s| s.trim().is_empty())
+        {
+            self.shortcut = None;
+        }
     }
 
     pub fn save(&self, dir: &Path) -> Result<()> {
@@ -78,11 +148,74 @@ mod tests {
             blocked: vec![app("com.tinyspeck.slackmacgap", "Slack")],
             launch_at_login: true,
             onboarding_done: true,
+            presets: [15, 90],
+            shortcut: Some("Control+Shift+Space".into()),
+            daily_goal_minutes: 240,
         };
         s.save(d.path()).unwrap();
         assert_eq!(Settings::load(d.path()), s);
         let raw = std::fs::read_to_string(d.path().join("settings.json")).unwrap();
-        assert!(raw.contains("launchAtLogin") && raw.contains("onboardingDone"));
+        for key in [
+            "launchAtLogin",
+            "onboardingDone",
+            "presets",
+            "shortcut",
+            "dailyGoalMinutes",
+        ] {
+            assert!(raw.contains(key), "{key} missing from {raw}");
+        }
+    }
+
+    #[test]
+    fn shortcut_off_and_goal_off_roundtrip() {
+        let d = TempDir::new().unwrap();
+        let s = Settings {
+            shortcut: None,
+            daily_goal_minutes: 0,
+            ..Settings::default()
+        };
+        s.save(d.path()).unwrap();
+        let raw = std::fs::read_to_string(d.path().join("settings.json")).unwrap();
+        assert!(raw.contains(r#""shortcut": null"#));
+        assert_eq!(Settings::load(d.path()), s);
+    }
+
+    #[test]
+    fn old_file_gets_new_defaults() {
+        let d = TempDir::new().unwrap();
+        std::fs::write(
+            d.path().join("settings.json"),
+            r#"{"blocked":[{"id":"slack","name":"Slack"}],"launchAtLogin":true,"onboardingDone":true}"#,
+        )
+        .unwrap();
+        let s = Settings::load(d.path());
+        assert_eq!(s.blocked, vec![app("slack", "Slack")]);
+        assert_eq!(s.presets, [25, 50]);
+        assert_eq!(s.shortcut.as_deref(), Some("CommandOrControl+Alt+F"));
+        assert_eq!(s.daily_goal_minutes, 180);
+    }
+
+    #[test]
+    fn out_of_range_values_fall_back_to_defaults() {
+        let d = TempDir::new().unwrap();
+        std::fs::write(
+            d.path().join("settings.json"),
+            r#"{"presets":[0,500],"dailyGoalMinutes":5000,"shortcut":" "}"#,
+        )
+        .unwrap();
+        let s = Settings::load(d.path());
+        assert_eq!(s.presets, DEFAULT_PRESETS);
+        assert_eq!(s.daily_goal_minutes, DEFAULT_GOAL_MINUTES);
+        assert_eq!(s.shortcut, None);
+    }
+
+    #[test]
+    fn preset_and_goal_ranges() {
+        assert!(check_presets([1, 180]).is_ok());
+        assert!(check_presets([0, 25]).unwrap_err().contains("1 to 180"));
+        assert!(check_presets([25, 181]).is_err());
+        assert!(check_goal(0).is_ok() && check_goal(960).is_ok());
+        assert!(check_goal(961).unwrap_err().contains("16 hours"));
     }
 
     #[test]
@@ -91,6 +224,7 @@ mod tests {
         std::fs::write(d.path().join("settings.json"), r#"{"onboardingDone":true}"#).unwrap();
         let s = Settings::load(d.path());
         assert!(s.onboarding_done && s.blocked.is_empty() && !s.launch_at_login);
+        assert_eq!(s.presets, DEFAULT_PRESETS);
     }
 
     #[test]
