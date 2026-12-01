@@ -200,10 +200,13 @@ function pickerSection(): HTMLElement {
   });
   fill();
   const done = button("Done", "", closePicker);
+  const other = button("Not in the list? Browse…", "link", () => void browse());
+  const foot = el("div", "picker-foot");
+  foot.append(other, done);
   input.addEventListener("keydown", (e) => {
     if (e.key === "Escape") closePicker();
   });
-  section.append(input, list, done);
+  section.append(input, list, foot);
   queueMicrotask(() => input.focus());
   return section;
 }
@@ -442,13 +445,13 @@ function render() {
   }
   main.append(blockedSection());
 
-  const actions = el("div", "actions");
-  actions.append(
-    button("Add app…", "", () => void openPicker()),
-    button("Browse…", "", () => void browse()),
-  );
-  main.append(actions);
-  if (picking) main.append(pickerSection());
+  if (picking) {
+    main.append(pickerSection());
+  } else {
+    const actions = el("div", "actions");
+    actions.append(button("Add app…", "", () => void openPicker()));
+    main.append(actions);
+  }
   if (message) main.append(el("p", "error", message));
   main.append(timerSection());
 

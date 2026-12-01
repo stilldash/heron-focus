@@ -200,3 +200,10 @@ h3 { font-size: 1.05rem; font-weight: 620; }
   .mb-tray { filter: drop-shadow(0 0 .5px rgba(241, 239, 232, .6)); }
 }
 .stage picture { display: contents; }
+.topbar { display: flex; justify-content: flex-end; padding-top: 18px; }
+.gh {
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 6px 12px; border: 1px solid var(--line); border-radius: 999px;
+  color: var(--ink-2); text-decoration: none; font-size: .9rem;
+}
+.gh:hover { color: inherit; border-color: color-mix(in srgb, var(--accent) 50%, var(--line)); }

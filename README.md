@@ -1,6 +1,51 @@
-# Heron Focus
+<p align="center">
+  <img src="docs/img/icon.png" width="112" height="112" alt="Heron Focus icon">
+</p>
 
-**A free, open-source focus timer that closes the apps you don't want open.**
+<h1 align="center">Heron Focus</h1>
+
+<p align="center">
+  <b>A free, open-source focus timer that closes the apps you don't want open.</b><br>
+  macOS · Windows · Linux
+</p>
+
+<p align="center">
+  <a href="https://heron.stilldash.com"><b>Download</b></a> ·
+  <a href="https://github.com/stilldash/heron-focus/releases/latest">Latest release</a> ·
+  <a href="https://github.com/stilldash/heron-focus/issues/new/choose">Give feedback</a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/stilldash/heron-focus/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/stilldash/heron-focus?label=release&color=3E7C74"></a>
+  <a href="https://github.com/stilldash/heron-focus/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/stilldash/heron-focus/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/github/license/stilldash/heron-focus?color=3E7C74"></a>
+</p>
+
+<table align="center">
+  <tr>
+    <td align="center">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/img/panel-dark.png">
+        <img src="docs/img/panel-light.png" width="280" alt="The panel when idle: Start, two countdowns, this week's focus as seven bars, today's total with a goal ring.">
+      </picture>
+      <br><sub>Click the heron. Press Start.</sub>
+    </td>
+    <td align="center">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/img/running-dark.png">
+        <img src="docs/img/running-light.png" width="280" alt="The panel during a session: the time, a Stop button and today's total.">
+      </picture>
+      <br><sub>One click to stop.</sub>
+    </td>
+  </tr>
+</table>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/img/toast-dark.png">
+    <img src="docs/img/toast-light.png" width="319" alt="A small note: Telegram closed — you're in focus · 23 min in.">
+  </picture>
+</p>
 
 Press **Start** and a stopwatch begins counting your focus time from zero. While the
 session runs, the apps you chose can't stay open: launch one and it closes right away,
@@ -30,6 +75,16 @@ with a short note: *you're in focus, 23 minutes in*. Stop whenever you want, wit
 - **Quiet tray icon.** The timer lives behind the icon; click to see it.
 - **Private.** No account, no cloud, no telemetry. Your data stays on your computer.
 - **macOS, Windows and Linux.**
+
+<details>
+<summary><b>Settings</b></summary>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/img/settings-dark.png">
+    <img src="docs/img/settings-light.png" width="420" alt="Settings: apps to close, countdown lengths, daily goal, the Start/Stop shortcut and open at login.">
+  </picture>
+</p>
+</details>
 
 ## How it works
 
