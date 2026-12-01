@@ -84,7 +84,7 @@ jobs:
             {
               echo "Commit: ${SHA} ${subject}"
               echo
-              echo "**macOS:** the build is unsigned until notarization is set up. Open the app once, then go to System Settings, Privacy & Security, and click **Open Anyway**."
+              echo "**macOS:** the build is not notarized yet. Open the app once, then go to System Settings, Privacy & Security, and click **Open Anyway**."
               echo
               echo "**Windows:** the installer is unsigned, so SmartScreen may warn you. Click **More info**, then **Run anyway**."
             } > notes.md

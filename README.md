@@ -6,8 +6,8 @@ Press **Start** and a stopwatch begins counting your focus time from zero. While
 session runs, the apps you chose can't stay open: launch one and it closes right away,
 with a short note: *you're in focus, 23 minutes in*. Stop whenever you want, with one click.
 
-> **Status: v1 in progress.** The first release is not published yet. Watch the
-> repository to hear when it ships.
+> **Status: early preview.** Every commit to `main` ships a new build. Try it and tell us
+> what breaks: [open an issue](https://github.com/stilldash/heron-focus/issues/new/choose).
 
 ## Features
 
