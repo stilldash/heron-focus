@@ -70,6 +70,13 @@ pub fn app_from_path(path: String) -> Res<Option<CandidateApp>> {
 
 #[tauri::command]
 pub fn set_launch_at_login(app: AppHandle, state: State<'_, AppState>, enabled: bool) -> Res<()> {
+    if enabled {
+        if let Ok(exe) = std::env::current_exe() {
+            if let Some(problem) = launch_location_problem(&exe, exe.exists()) {
+                return Err(problem.to_string());
+            }
+        }
+    }
     let launcher = app.autolaunch();
     if enabled {
         launcher.enable()
@@ -95,4 +102,49 @@ pub fn show_settings(app: &AppHandle) -> Res<()> {
 #[tauri::command]
 pub fn open_settings(app: AppHandle) -> Res<()> {
     show_settings(&app)
+}
+
+/// Why "open at login" can't point at this copy of the app, if it can't.
+/// A login item records the app's current path, so a copy that was deleted,
+/// or one running from a mounted disk image or macOS App Translocation,
+/// would leave a login item that never starts.
+pub fn launch_location_problem(exe: &std::path::Path, exists: bool) -> Option<&'static str> {
+    let path = exe.to_string_lossy();
+    if !exists {
+        return Some("This copy of Heron Focus was moved or replaced. Quit Heron and open it again, then turn this on.");
+    }
+    if path.starts_with("/Volumes/") || path.contains("/AppTranslocation/") {
+        return Some("Move Heron Focus to your Applications folder and open it from there, then turn this on.");
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::launch_location_problem;
+    use std::path::Path;
+
+    #[test]
+    fn installed_app_can_open_at_login() {
+        let exe = Path::new("/Applications/Heron Focus.app/Contents/MacOS/heron-focus");
+        assert_eq!(launch_location_problem(exe, true), None);
+    }
+
+    #[test]
+    fn deleted_copy_is_refused() {
+        let exe = Path::new("/Users/a/build/Heron Focus.app/Contents/MacOS/heron-focus");
+        assert!(launch_location_problem(exe, false)
+            .unwrap()
+            .contains("moved or replaced"));
+    }
+
+    #[test]
+    fn disk_image_and_translocated_copies_are_refused() {
+        for p in [
+            "/Volumes/Heron Focus/Heron Focus.app/Contents/MacOS/heron-focus",
+            "/private/var/folders/x/T/AppTranslocation/ABC/d/Heron Focus.app/Contents/MacOS/heron-focus",
+        ] {
+            assert!(launch_location_problem(Path::new(p), true).unwrap().contains("Applications"));
+        }
+    }
 }
