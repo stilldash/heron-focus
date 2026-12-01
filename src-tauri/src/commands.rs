@@ -7,7 +7,7 @@ use tauri_plugin_autostart::ManagerExt;
 use crate::apps::{self, CandidateApp};
 use crate::runtime::{self, AppState, StatusPayload};
 use crate::session::Mode;
-use crate::settings::{BlockedApp, Settings};
+use crate::settings::{check_goal, check_presets, BlockedApp, Settings};
 
 type Res<T> = Result<T, String>;
 
@@ -35,6 +35,22 @@ pub fn stop(app: &AppHandle) {
     }
 }
 
+/// Global shortcut: start a stopwatch when idle, stop when running.
+pub fn toggle(app: &AppHandle) {
+    let running = app.state::<AppState>().session.lock().unwrap().is_running();
+    if running {
+        stop(app);
+    } else if let Err(e) = start(app, Mode::Stopwatch) {
+        eprintln!("heron: shortcut start failed: {e}");
+    }
+}
+
+/// Push a fresh status (presets, goal, week) to the panel after a settings change.
+fn emit_status(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    let _ = app.emit("status", runtime::payload_now(&state, Local::now()));
+}
+
 #[tauri::command]
 pub fn start_session(app: AppHandle, mode: Mode) -> Res<()> {
     start(&app, mode)
@@ -56,6 +72,51 @@ pub fn set_blocked(state: State<'_, AppState>, apps: Vec<BlockedApp>) -> Res<()>
     let mut settings = state.settings.lock().unwrap();
     settings.set_blocked(apps);
     settings.save(&state.dir).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn set_presets(app: AppHandle, presets: [u32; 2]) -> Res<()> {
+    check_presets(presets)?;
+    {
+        let state = app.state::<AppState>();
+        let mut settings = state.settings.lock().unwrap();
+        settings.presets = presets;
+        settings.save(&state.dir).map_err(|e| e.to_string())?;
+    }
+    crate::tray::set_presets(&app, presets);
+    emit_status(&app);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn set_daily_goal(app: AppHandle, minutes: u32) -> Res<()> {
+    check_goal(minutes)?;
+    {
+        let state = app.state::<AppState>();
+        let mut settings = state.settings.lock().unwrap();
+        settings.daily_goal_minutes = minutes;
+        settings.save(&state.dir).map_err(|e| e.to_string())?;
+    }
+    emit_status(&app);
+    Ok(())
+}
+
+/// Async so plugin calls that hop to the main thread never run on it.
+#[tauri::command]
+pub async fn set_shortcut(app: AppHandle, shortcut: Option<String>) -> Res<()> {
+    crate::shortcut::change(&app, shortcut)
+}
+
+#[tauri::command]
+pub async fn pause_shortcut(app: AppHandle, paused: bool) -> Res<()> {
+    crate::shortcut::pause(&app, paused);
+    Ok(())
+}
+
+/// Why the saved shortcut isn't active, if it isn't.
+#[tauri::command]
+pub fn shortcut_error(app: AppHandle) -> Res<Option<String>> {
+    Ok(crate::shortcut::error(&app))
 }
 
 #[tauri::command]

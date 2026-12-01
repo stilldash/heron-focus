@@ -5,6 +5,7 @@ pub mod format;
 pub mod runtime;
 pub mod session;
 pub mod settings;
+pub mod shortcut;
 pub mod stats;
 pub mod toast;
 pub mod tray;
@@ -46,6 +47,7 @@ pub fn run() {
         ))
         .plugin(tauri_plugin_positioner::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(shortcut::plugin())
         .on_window_event(|window, event| {
             if window.label() == "panel" {
                 if let tauri::WindowEvent::Focused(false) = event {
@@ -65,6 +67,7 @@ pub fn run() {
             let dir = app.path().app_data_dir()?;
             app.manage(runtime::init_state(dir)?);
             tray::init(app.handle())?;
+            shortcut::init(app.handle());
             runtime::spawn_loop(app.handle().clone());
             let first_run = !app
                 .state::<runtime::AppState>()
@@ -85,6 +88,11 @@ pub fn run() {
             commands::stop_session,
             commands::get_settings,
             commands::set_blocked,
+            commands::set_presets,
+            commands::set_daily_goal,
+            commands::set_shortcut,
+            commands::pause_shortcut,
+            commands::shortcut_error,
             commands::list_candidate_apps,
             commands::app_from_path,
             commands::set_launch_at_login,

@@ -10,6 +10,7 @@ use tauri::{AppHandle, Manager, Wry};
 use tauri_plugin_positioner::{Position, WindowExt};
 
 use crate::commands;
+use crate::runtime::AppState;
 use crate::session::Mode;
 
 const TRAY_ID: &str = "main";
@@ -29,7 +30,12 @@ const REOPEN_GUARD: Duration = Duration::from_millis(250);
 
 struct Handles {
     start: MenuItem<Wry>,
+    presets: [MenuItem<Wry>; 2],
     stop: MenuItem<Wry>,
+}
+
+fn preset_text(minutes: u32) -> String {
+    format!("Start {minutes} min countdown")
 }
 
 #[derive(Default)]
@@ -42,6 +48,12 @@ fn icon(running: bool) -> Option<Image<'static>> {
 
 pub fn init(app: &AppHandle) -> tauri::Result<()> {
     let start = MenuItem::with_id(app, "start", "Start stopwatch", true, None::<&str>)?;
+    let presets = app.state::<AppState>().settings.lock().unwrap().presets;
+    let preset_items = [
+        MenuItem::with_id(app, "preset-0", preset_text(presets[0]), true, None::<&str>)?,
+        MenuItem::with_id(app, "preset-1", preset_text(presets[1]), true, None::<&str>)?,
+    ];
+    let [p0, p1] = &preset_items;
     let stop = MenuItem::with_id(app, "stop", "Stop", false, None::<&str>)?;
     let settings = MenuItem::with_id(app, "settings", "Settings…", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit Heron", true, None::<&str>)?;
@@ -49,11 +61,15 @@ pub fn init(app: &AppHandle) -> tauri::Result<()> {
     #[cfg(target_os = "linux")]
     let open = MenuItem::with_id(app, "open", "Open Heron", true, None::<&str>)?;
     #[cfg(target_os = "linux")]
-    let menu = Menu::with_items(app, &[&open, &start, &stop, &sep, &settings, &quit])?;
+    let menu = Menu::with_items(app, &[&open, &start, p0, p1, &stop, &sep, &settings, &quit])?;
     #[cfg(not(target_os = "linux"))]
-    let menu = Menu::with_items(app, &[&start, &stop, &sep, &settings, &quit])?;
+    let menu = Menu::with_items(app, &[&start, p0, p1, &stop, &sep, &settings, &quit])?;
 
-    app.manage(Handles { start, stop });
+    app.manage(Handles {
+        start,
+        presets: preset_items,
+        stop,
+    });
     app.manage(LastBlurHide::default());
 
     let mut builder = TrayIconBuilder::with_id(TRAY_ID)
@@ -65,6 +81,11 @@ pub fn init(app: &AppHandle) -> tauri::Result<()> {
             "open" => show_panel(app),
             "start" => {
                 let _ = commands::start(app, Mode::Stopwatch);
+            }
+            id @ ("preset-0" | "preset-1") => {
+                let i = usize::from(id == "preset-1");
+                let minutes = app.state::<AppState>().settings.lock().unwrap().presets[i];
+                let _ = commands::start(app, Mode::Countdown { minutes });
             }
             "stop" => commands::stop(app),
             "settings" => {
@@ -147,9 +168,21 @@ pub fn panel_blurred(app: &AppHandle) {
     }
 }
 
+/// Relabel the countdown items after the presets change in Settings.
+pub fn set_presets(app: &AppHandle, presets: [u32; 2]) {
+    if let Some(h) = app.try_state::<Handles>() {
+        for (item, minutes) in h.presets.iter().zip(presets) {
+            let _ = item.set_text(preset_text(minutes));
+        }
+    }
+}
+
 pub fn set_running(app: &AppHandle, running: bool) {
     if let Some(h) = app.try_state::<Handles>() {
         let _ = h.start.set_enabled(!running);
+        for item in &h.presets {
+            let _ = item.set_enabled(!running);
+        }
         let _ = h.stop.set_enabled(running);
     }
     if let (Some(tray), Some(img)) = (app.tray_by_id(TRAY_ID), icon(running)) {

@@ -12,9 +12,9 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::blocker::{Closed, Enforcer, ProcessControl};
-use crate::format::{minutes_label, toast_text, total_label};
+use crate::format::{day_label, minutes_label, toast_text, total_label};
 use crate::session::{EndReason, Mode, Session, SessionManager, Status};
-use crate::settings::Settings;
+use crate::settings::{Settings, PRESET_RANGE};
 use crate::stats::{self, Stats};
 
 #[cfg(target_os = "linux")]
@@ -52,6 +52,22 @@ pub struct AppState {
 pub struct StatusPayload {
     pub status: Status,
     pub today: String,
+    pub today_secs: u64,
+    /// Daily goal in minutes, 0 = off.
+    pub goal_minutes: u32,
+    pub presets: [u32; 2],
+    /// Last 7 local days, oldest first, today last.
+    pub week: Vec<DayTotal>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DayTotal {
+    /// One-letter weekday, e.g. "M".
+    pub initial: String,
+    /// Tooltip, e.g. "Mon 30 Nov · 1 h 20 min".
+    pub label: String,
+    pub secs: u64,
 }
 
 /// Loop-local bookkeeping carried between steps.
@@ -81,11 +97,40 @@ fn payload_for(state: &AppState, status: Status, now: DateTime<Local>) -> Status
         Status::Running(r) => Some(r),
         Status::Idle => None,
     };
-    let today = state.stats.lock().unwrap().today_total(now, running);
+    let totals = state.stats.lock().unwrap().week_totals(now, running);
+    let (presets, goal_minutes) = {
+        let settings = state.settings.lock().unwrap();
+        (settings.presets, settings.daily_goal_minutes)
+    };
+    let today = totals[6];
     StatusPayload {
         status,
         today: total_label(today),
+        today_secs: today.as_secs(),
+        goal_minutes,
+        presets,
+        week: week_days(&totals, now),
     }
+}
+
+fn week_days(totals: &[Duration; 7], now: DateTime<Local>) -> Vec<DayTotal> {
+    totals
+        .iter()
+        .enumerate()
+        .map(|(i, d)| {
+            let day = now.date_naive() - chrono::Days::new(6 - i as u64);
+            let name = if i == 6 {
+                "Today".to_string()
+            } else {
+                day.format("%a %-d %b").to_string()
+            };
+            DayTotal {
+                initial: day.format("%a").to_string().chars().take(1).collect(),
+                label: format!("{name} · {}", day_label(*d)),
+                secs: d.as_secs(),
+            }
+        })
+        .collect()
 }
 
 fn clear_hb(dir: &std::path::Path) {
@@ -178,20 +223,20 @@ pub fn step<C: ProcessControl>(
     }
 }
 
-/// Stopwatch, or countdown of 25/50 minutes; a 1-minute countdown is a
-/// debug-build preset only (`allow_debug`).
-fn validate_mode(mode: Mode, allow_debug: bool) -> Result<(), String> {
+/// Stopwatch, or a countdown within the preset range (the presets are
+/// user-editable, and the debug-build 1-minute pill is inside it too).
+fn validate_mode(mode: Mode) -> Result<(), String> {
     match mode {
-        Mode::Stopwatch | Mode::Countdown { minutes: 25 | 50 } => Ok(()),
-        Mode::Countdown { minutes: 1 } if allow_debug => Ok(()),
+        Mode::Stopwatch => Ok(()),
+        Mode::Countdown { minutes } if PRESET_RANGE.contains(&minutes) => Ok(()),
         Mode::Countdown { minutes } => Err(format!("unsupported countdown: {minutes} min")),
     }
 }
 
-/// Validated start: stopwatch, or countdown of 25/50 minutes. Writes the
+/// Validated start: stopwatch, or a countdown of 1 to 180 minutes. Writes the
 /// heartbeat immediately.
 pub fn start_now(state: &AppState, mode: Mode, now: DateTime<Local>) -> Result<(), String> {
-    validate_mode(mode, cfg!(debug_assertions))?;
+    validate_mode(mode)?;
     let mut session = state.session.lock().unwrap();
     session.start(mode, now).map_err(|e| e.to_string())?;
     if let Err(e) = stats::write_heartbeat(&state.dir, now, mode, now) {
@@ -427,7 +472,7 @@ mod tests {
     #[test]
     fn start_validates_mode_and_heartbeat() {
         let (tmp, state, ..) = fixture();
-        assert!(start_now(&state, Mode::Countdown { minutes: 30 }, t0()).is_err());
+        assert!(start_now(&state, Mode::Countdown { minutes: 181 }, t0()).is_err());
         assert!(!tmp.path().join("heartbeat.json").exists());
         start_now(&state, Mode::Countdown { minutes: 50 }, t0()).unwrap();
         assert!(tmp.path().join("heartbeat.json").exists());
@@ -549,11 +594,32 @@ mod tests {
     }
 
     #[test]
-    fn one_minute_countdown_is_debug_only() {
-        let one = Mode::Countdown { minutes: 1 };
-        assert!(validate_mode(one, true).is_ok());
-        assert!(validate_mode(one, false).is_err());
-        assert!(validate_mode(Mode::Countdown { minutes: 25 }, false).is_ok());
-        assert!(validate_mode(Mode::Countdown { minutes: 30 }, true).is_err());
+    fn countdown_must_be_within_preset_range() {
+        let cd = |minutes| validate_mode(Mode::Countdown { minutes });
+        assert!(cd(1).is_ok() && cd(25).is_ok() && cd(37).is_ok() && cd(180).is_ok());
+        assert!(cd(0).is_err() && cd(181).is_err());
+        assert!(validate_mode(Mode::Stopwatch).is_ok());
+    }
+
+    #[test]
+    fn payload_carries_week_goal_and_presets() {
+        let (_tmp, state, ..) = fixture();
+        {
+            let mut s = state.settings.lock().unwrap();
+            s.presets = [15, 40];
+            s.daily_goal_minutes = 120;
+        }
+        start_now(&state, Mode::Stopwatch, t0()).unwrap();
+        let p = payload_now(&state, t0() + CD::minutes(30));
+        assert_eq!(p.presets, [15, 40]);
+        assert_eq!(p.goal_minutes, 120);
+        assert_eq!(p.today_secs, 30 * 60);
+        assert_eq!(p.week.len(), 7);
+        assert_eq!(p.week[6].secs, 30 * 60);
+        assert_eq!(p.week[6].label, "Today · 30 min");
+        // 2026-12-01 is a Tuesday; the day before is Monday.
+        assert_eq!(p.week[6].initial, "T");
+        assert_eq!(p.week[5].initial, "M");
+        assert_eq!(p.week[5].label, "Mon 30 Nov · 0 min");
     }
 }
