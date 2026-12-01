@@ -676,7 +676,7 @@ function timerSection(): HTMLElement {
     m.addEventListener("change", commitGoal);
     goalControls.push(h, el("span", "unit", "h"), m, el("span", "unit", "min"));
   } else {
-    goalControls.push(el("span", "off", "Off"));
+    goalControls.push(el("span", "off span4", "Off"));
   }
   goalControls.push(
     switchInput(goalOn, "Daily goal", (on) => void saveGoal(on ? lastGoal : 0)),
@@ -686,16 +686,16 @@ function timerSection(): HTMLElement {
   // Global shortcut
   const shortcutControls: Node[] = [];
   if (recording) {
-    const keys = el("kbd", "keys recording", recording.held || "Press keys…");
+    const keys = el("kbd", "keys recording span2", recording.held || "Press…");
     keys.setAttribute("aria-live", "polite");
-    shortcutControls.push(keys, button("Cancel", "small", stopRecording));
+    shortcutControls.push(keys, button("Cancel", "small span2", stopRecording));
   } else {
     if (settings.shortcut) {
-      shortcutControls.push(el("kbd", "keys", formatShortcut(settings.shortcut)));
+      shortcutControls.push(el("kbd", "keys span2", formatShortcut(settings.shortcut)));
     } else {
-      shortcutControls.push(el("span", "off", "Off"));
+      shortcutControls.push(el("span", "off span2", "Off"));
     }
-    shortcutControls.push(button("Change", "small", startRecording));
+    shortcutControls.push(button("Change", "small span2", startRecording));
   }
   shortcutControls.push(
     switchInput(settings.shortcut !== null, "Start/Stop shortcut", (on) => {
