@@ -1,7 +1,7 @@
 /* Heron Focus — heron.stilldash.com */
 
 :root {
-  --accent: #3E8E8A;            /* one-line change: the app's accent colour */
+  --accent: #3E7C74;            /* one-line change: the app's accent colour */
   --charcoal: #2C2C2A;
   --paper: #F1EFE8;
 
@@ -121,15 +121,15 @@ h3 { font-size: 1.05rem; font-weight: 620; }
 .mb-clock { font-variant-numeric: tabular-nums; }
 
 .shot-panel {
-  width: min(320px, calc(100% - 40px));
+  width: min(280px, calc(100% - 40px));
   margin: 10px 0 0 auto; margin-right: clamp(20px, 8%, 72px);
   border-radius: 12px; box-shadow: var(--shadow);
   justify-self: end;
 }
 .shot-toast {
-  width: min(480px, calc(100% - 40px));
+  width: min(319px, calc(100% - 40px));
   margin-top: 28px;
-  border-radius: 12px; box-shadow: var(--shadow);
+  border-radius: 999px; box-shadow: var(--shadow);
 }
 .stage figcaption { margin-top: 22px; padding-inline: 20px; text-align: center; color: var(--ink-2); font-size: .95rem; }
 
@@ -199,3 +199,4 @@ h3 { font-size: 1.05rem; font-weight: 620; }
   .hero-icon { filter: drop-shadow(0 0 1px rgba(241, 239, 232, .35)) drop-shadow(0 12px 28px rgba(0, 0, 0, .5)); }
   .mb-tray { filter: drop-shadow(0 0 .5px rgba(241, 239, 232, .6)); }
 }
+.stage picture { display: contents; }
