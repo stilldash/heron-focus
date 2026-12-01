@@ -29,9 +29,16 @@ const RUNNING_PNG: &[u8] = include_bytes!("../icons/tray/running-dark.png");
 const REOPEN_GUARD: Duration = Duration::from_millis(250);
 
 struct Handles {
+    menu: Menu<Wry>,
     start: MenuItem<Wry>,
     presets: [MenuItem<Wry>; 2],
     stop: MenuItem<Wry>,
+    /// "Update to Heron X…", added on top once an update is found.
+    update: Mutex<Option<MenuItem<Wry>>>,
+}
+
+fn update_text(version: &str) -> String {
+    format!("Update to Heron {version}…")
 }
 
 fn preset_text(minutes: u32) -> String {
@@ -66,9 +73,11 @@ pub fn init(app: &AppHandle) -> tauri::Result<()> {
     let menu = Menu::with_items(app, &[&start, p0, p1, &stop, &sep, &settings, &quit])?;
 
     app.manage(Handles {
+        menu: menu.clone(),
         start,
         presets: preset_items,
         stop,
+        update: Mutex::new(None),
     });
     app.manage(LastBlurHide::default());
 
@@ -88,6 +97,7 @@ pub fn init(app: &AppHandle) -> tauri::Result<()> {
                 let _ = commands::start(app, Mode::Countdown { minutes });
             }
             "stop" => commands::stop(app),
+            "update" => crate::updater::install(app),
             "settings" => {
                 let _ = commands::open_settings(app.clone());
             }
@@ -191,5 +201,39 @@ pub fn set_running(app: &AppHandle, running: bool) {
         let _ = tray.set_icon_templated(Some(img));
         #[cfg(not(target_os = "macos"))]
         let _ = tray.set_icon(Some(img));
+    }
+}
+
+/// Offer an update at the top of the tray menu (or refresh the offer).
+pub fn show_update(app: &AppHandle, version: &str) {
+    let Some(h) = app.try_state::<Handles>() else {
+        return;
+    };
+    let mut slot = h.update.lock().unwrap();
+    if let Some(item) = slot.as_ref() {
+        let _ = item.set_text(update_text(version));
+        let _ = item.set_enabled(true);
+        return;
+    }
+    let Ok(item) = MenuItem::with_id(app, "update", update_text(version), true, None::<&str>)
+    else {
+        return;
+    };
+    let Ok(sep) = PredefinedMenuItem::separator(app) else {
+        return;
+    };
+    if h.menu.insert(&item, 0).is_ok() {
+        let _ = h.menu.insert(&sep, 1);
+        *slot = Some(item);
+    }
+}
+
+/// The update is downloading: keep the item but make it inert.
+pub fn set_updating(app: &AppHandle) {
+    if let Some(h) = app.try_state::<Handles>() {
+        if let Some(item) = h.update.lock().unwrap().as_ref() {
+            let _ = item.set_text("Updating Heron…");
+            let _ = item.set_enabled(false);
+        }
     }
 }
