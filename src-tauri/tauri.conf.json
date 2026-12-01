@@ -50,7 +50,9 @@
         "resizable": false
       }
     ],
-    "security": { "csp": null }
+    "security": {
+      "csp": null
+    }
   },
   "bundle": {
     "active": true,
@@ -64,6 +66,15 @@
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "createUpdaterArtifacts": true
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEY2QzA4MTM1RDg2RjlBOEMKUldTTW1tL1lOWUhBOWlRNnp1eUYxYzRPL0dhcUxML21VcUZ1OThlaDFnd0ZjazRUNE5lRnQzaUkK",
+      "endpoints": [
+        "https://github.com/stilldash/heron-focus/releases/latest/download/latest.json"
+      ]
+    }
   }
 }

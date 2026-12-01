@@ -9,6 +9,7 @@ pub mod shortcut;
 pub mod stats;
 pub mod toast;
 pub mod tray;
+pub mod updater;
 
 use tauri::Manager;
 
@@ -48,6 +49,7 @@ pub fn run() {
         .plugin(tauri_plugin_positioner::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(shortcut::plugin())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .on_window_event(|window, event| {
             if window.label() == "panel" {
                 if let tauri::WindowEvent::Focused(false) = event {
@@ -69,6 +71,7 @@ pub fn run() {
             tray::init(app.handle())?;
             shortcut::init(app.handle());
             runtime::spawn_loop(app.handle().clone());
+            updater::spawn(app.handle().clone());
             let first_run = !app
                 .state::<runtime::AppState>()
                 .settings
