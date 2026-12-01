@@ -701,9 +701,50 @@ button.link.inline {
   box-shadow: 0 0 0 3px var(--ring);
 }
 .unit {
+  /* Same width for "h" and "min" so the timer fields line up in columns. */
+  min-width: 2.2em;
   color: var(--muted);
   font-size: 12px;
   margin-right: 4px;
+}
+/* Empty slot the width of a switch, for rows that have none. */
+.switch-slot {
+  flex: none;
+  width: 30px;
+  margin-left: 4px;
+}
+/* Timer rows share one grid: [field unit] [field unit] [switch].
+   The shortcut's key and button each take one field+unit column. */
+.timer .controls {
+  display: grid;
+  grid-template-columns: 46px 2.2em 46px 2.2em 30px;
+  column-gap: 6px;
+}
+.timer .controls > .unit,
+.timer .controls > .off {
+  min-width: 0;
+  margin-right: 0;
+}
+.timer .controls > .span2 {
+  grid-column: span 2;
+  min-width: 0;
+  box-sizing: border-box;
+  width: 100%;
+  padding-left: 4px;
+  padding-right: 4px;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.timer .controls > .span4 {
+  grid-column: 1 / span 4;
+  justify-self: end;
+}
+.timer .controls > input.switch,
+.timer .controls > .switch-slot {
+  grid-column: 5;
+  margin-left: 0;
 }
 .off {
   color: var(--muted);
