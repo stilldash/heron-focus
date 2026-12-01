@@ -1,0 +1,39 @@
+name: Dependabot auto-merge
+
+# After CI passes on a Dependabot PR, squash-merge it if every update in it is a
+# patch or minor bump. Major bumps are left open for a human to review.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  merge:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.actor.login == 'dependabot[bot]' &&
+      startsWith(github.event.workflow_run.head_branch, 'dependabot/') &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - name: Merge patch/minor updates
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          COMMIT_MSG: ${{ github.event.workflow_run.head_commit.message }}
+        run: |
+          # Dependabot writes "update-type: version-update:semver-<level>" per dependency.
+          types=$(printf '%s\n' "$COMMIT_MSG" | grep -o 'update-type: version-update:semver-[a-z]*' || true)
+          if [ -z "$types" ]; then echo "No update-type metadata; leaving for review."; exit 0; fi
+          if printf '%s\n' "$types" | grep -q 'semver-major'; then echo "Major update; leaving for review."; exit 0; fi
+          pr=$(gh pr list --repo "$REPO" --head "$BRANCH" --state open --json number,headRefOid \
+                 --jq ".[] | select(.headRefOid == \"$HEAD_SHA\") | .number")
+          if [ -z "$pr" ]; then echo "No open PR at $HEAD_SHA (branch moved on?)."; exit 0; fi
+          gh pr merge "$pr" --repo "$REPO" --squash --delete-branch
