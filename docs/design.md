@@ -68,9 +68,10 @@ close only chosen apps + zero setup + free".
   - Windows: executable name (e.g. `Telegram.exe`), picked from running apps or a file picker.
   - Linux: executable name, picked from installed `.desktop` entries or running apps.
 - On session start: close every running app on the list.
-- During the session: detect launches and close them.
-  - macOS: `NSWorkspace.didLaunchApplicationNotification` (instant) via `objc2`.
-  - Windows/Linux: poll the process list every 500 ms (`sysinfo`).
+- During the session: detect launches and close them by polling running apps every
+  300 ms on all OSes (macOS: `NSWorkspace.runningApplications` via `objc2`;
+  Windows/Linux: `sysinfo`). One code path everywhere; 300 ms feels instant. A launch
+  notification observer on macOS is a possible later optimization.
 - **Closing is polite**: macOS `NSRunningApplication.terminate()`, Windows `WM_CLOSE`
   to the app's top-level windows, Linux `SIGTERM`.
 - If the app is still running 2 s later (e.g. an unsaved-document prompt): macOS hides
@@ -96,6 +97,8 @@ Focus/Do Not Disturb modes would hide it.
   split at midnight.
 - If the app quits or crashes mid-session, the session is closed at the last heartbeat
   (written every 30 s) on next launch.
+- If the computer sleeps for more than 5 minutes mid-session, the session ends at the
+  moment it went to sleep (sleep is not focus).
 
 ### Other
 
@@ -114,7 +117,8 @@ Focus/Do Not Disturb modes would hide it.
 ## Left to the builder
 
 - Frontend framework for the panel (plain TS or Svelte; keep it tiny).
-- Exact icon artwork (heron silhouette; idle vs. active variants), designed separately.
+- Icon: chosen concept is a heron standing on one leg (variant A). The tray version is
+  simplified for 16–22 px; the running state adds a small filled dot.
 - Panel layout details and copy.
 
 ## Done when (v1)

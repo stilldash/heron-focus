@@ -1,0 +1,95 @@
+pub mod apps;
+pub mod blocker;
+pub mod commands;
+pub mod format;
+pub mod runtime;
+pub mod session;
+pub mod settings;
+pub mod stats;
+pub mod toast;
+pub mod tray;
+
+use tauri::Manager;
+
+#[cfg(target_os = "macos")]
+fn configure_platform(app: &mut tauri::App) {
+    app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+}
+
+#[cfg(not(target_os = "macos"))]
+fn configure_platform(_app: &mut tauri::App) {}
+
+/// First close of the settings window completes onboarding.
+fn finish_onboarding(app: &tauri::AppHandle) {
+    let state = app.state::<runtime::AppState>();
+    let mut settings = state.settings.lock().unwrap();
+    if !settings.onboarding_done {
+        settings.onboarding_done = true;
+        if let Err(e) = settings.save(&state.dir) {
+            eprintln!("heron: failed to save settings: {e}");
+        }
+    }
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if let Some(panel) = app.get_webview_window("panel") {
+                let _ = panel.show();
+                let _ = panel.set_focus();
+            }
+        }))
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            None,
+        ))
+        .plugin(tauri_plugin_positioner::init())
+        .plugin(tauri_plugin_dialog::init())
+        .on_window_event(|window, event| {
+            if window.label() == "panel" {
+                if let tauri::WindowEvent::Focused(false) = event {
+                    tray::panel_blurred(window.app_handle());
+                }
+            }
+            if window.label() == "settings" {
+                if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                    api.prevent_close();
+                    let _ = window.hide();
+                    finish_onboarding(window.app_handle());
+                }
+            }
+        })
+        .setup(|app| {
+            configure_platform(app);
+            let dir = app.path().app_data_dir()?;
+            app.manage(runtime::init_state(dir)?);
+            tray::init(app.handle())?;
+            runtime::spawn_loop(app.handle().clone());
+            let first_run = !app
+                .state::<runtime::AppState>()
+                .settings
+                .lock()
+                .unwrap()
+                .onboarding_done;
+            if first_run {
+                if let Err(e) = commands::show_settings(app.handle()) {
+                    eprintln!("heron: failed to show settings: {e}");
+                }
+            }
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::get_status,
+            commands::start_session,
+            commands::stop_session,
+            commands::get_settings,
+            commands::set_blocked,
+            commands::list_candidate_apps,
+            commands::app_from_path,
+            commands::set_launch_at_login,
+            commands::open_settings,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running Heron Focus");
+}

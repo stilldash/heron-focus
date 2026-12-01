@@ -4,4 +4,11 @@ updates:
     directory: /
     schedule:
       interval: weekly
-  # cargo and npm entries are added with the first code drop.
+  - package-ecosystem: cargo
+    directory: /src-tauri
+    schedule:
+      interval: weekly
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly

@@ -6,16 +6,18 @@ Press **Start** and a stopwatch begins counting your focus time from zero. While
 session runs, the apps you chose can't stay open: launch one and it closes right away,
 with a short note: *you're in focus, 23 minutes in*. Stop whenever you want, with one click.
 
-> **Status: pre-alpha.** Nothing to download yet. Follow the repository or watch
-> releases to hear when the first build ships.
+> **Status: v1 in progress.** The first release is not published yet. Watch the
+> repository to hear when it ships.
 
 ## Features
 
 - **Stopwatch by default.** Focus time counts up from zero. No target to hit, no guilt.
 - **Optional countdown.** 25 or 50 minute sessions when you want a fixed block.
 - **App blocking, nothing else.** Pick the apps that pull you away. During a session
-  they're closed politely (the way you'd quit them yourself), never force-killed, so you
-  don't lose unsaved work. Websites are deliberately out of scope.
+  they're closed politely (the way you'd quit them yourself) and never force-killed.
+  On macOS and Windows an app that asks to save simply stays open (and is hidden or
+  minimized). On Linux apps are asked to quit with SIGTERM: most save or prompt, but some
+  quit without asking to save. Websites are deliberately out of scope.
 - **No friction to stop.** End a session early at any time. No strict mode, no lock-in.
 - **Today's total.** See how long you've been in focus today.
 - **Quiet tray icon.** The timer lives behind the icon; click to see it.
@@ -31,13 +33,50 @@ extension. See [docs/design.md](docs/design.md) for the full design.
 
 ## Install
 
-Builds will be published on the [Releases](https://github.com/stilldash/heron-focus/releases)
-page: a signed DMG for macOS, an installer for Windows, and AppImage/deb for Linux.
+Download the latest build from the
+[Releases](https://github.com/stilldash/heron-focus/releases) page.
+
+- **macOS:** universal DMG (Apple Silicon and Intel). Release builds are signed and
+  notarized once Apple signing is configured; until then, try to open the app once,
+  then go to System Settings, Privacy & Security, and click **Open Anyway**.
+- **Windows:** NSIS installer. It is not code-signed yet, so SmartScreen may warn you:
+  click **More info**, then **Run anyway**.
+- **Linux:** AppImage or `.deb`.
+
+## Where your data lives
+
+Everything stays on your computer, in the app data folder for the identifier
+`com.stilldash.heronfocus`:
+
+| OS      | Folder                                              |
+| ------- | --------------------------------------------------- |
+| macOS   | `~/Library/Application Support/com.stilldash.heronfocus` |
+| Windows | `%APPDATA%\com.stilldash.heronfocus`                |
+| Linux   | `~/.local/share/com.stilldash.heronfocus`           |
+
+Files: `settings.json`, `sessions.json` and `heartbeat.json`. Delete the folder to reset.
+
+## Known limitations in v1
+
+- **Linux:** apps launched via Flatpak can't be blocked yet.
+- **Linux:** apps started through a wrapper script (for example some browsers) may not be
+  detected, because the running program has a different name than the launcher.
+- **Windows:** apps that minimize to the tray when closed keep running in the background.
+- **Linux tray:** tray clicks are not delivered, so use the **Open Heron** item in the
+  tray menu.
+- **Windows:** the installer is unsigned for now (see Install).
 
 ## Build from source
 
-Coming with the first code drop. You'll need Rust (stable) and Node.js LTS, plus the
-[Tauri prerequisites](https://tauri.app/start/prerequisites/) for your platform.
+You'll need Node.js 22, Rust (stable) and the
+[Tauri prerequisites](https://tauri.app/start/prerequisites/) for your platform
+(on Linux: `libwebkit2gtk-4.1-dev`, `libayatana-appindicator3-dev`, `librsvg2-dev`).
+
+```sh
+npm ci
+npm run tauri dev     # run in development
+npm run tauri build   # produce installers in src-tauri/target/release/bundle
+```
 
 ## Contributing
 

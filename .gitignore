@@ -23,3 +23,7 @@ dist/
 *.p12
 *.p8
 *.mobileprovision
+
+# keep icon assets despite a global "Icon?" ignore
+!src-tauri/icons/
+!src-tauri/icons/**

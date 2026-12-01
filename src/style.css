@@ -1,0 +1,242 @@
+:root {
+  color-scheme: light dark;
+  --bg: #f5f5f5;
+  --fg: #111;
+  --muted: #777;
+  --line: #d4d4d4;
+  --btn: #e6e6e6;
+  --accent-bg: #111;
+  --accent-fg: #f5f5f5;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1c1c1c;
+    --fg: #eee;
+    --muted: #8a8a8a;
+    --line: #3a3a3a;
+    --btn: #2c2c2c;
+    --accent-bg: #eee;
+    --accent-fg: #111;
+  }
+}
+* {
+  box-sizing: border-box;
+}
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--fg);
+  font: 14px/1.3 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  user-select: none;
+  -webkit-user-select: none;
+}
+#app {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 10px;
+  padding: 16px;
+}
+.time {
+  text-align: center;
+  font-size: 44px;
+  font-weight: 300;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+  padding-bottom: 6px;
+}
+.presets {
+  display: flex;
+  gap: 10px;
+}
+.presets button {
+  flex: 1;
+}
+button {
+  font: inherit;
+  color: var(--fg);
+  background: var(--btn);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 9px 12px;
+  cursor: pointer;
+}
+button:hover {
+  border-color: var(--muted);
+}
+button.primary {
+  background: var(--accent-bg);
+  color: var(--accent-fg);
+  border-color: var(--accent-bg);
+  font-weight: 600;
+}
+footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px 8px 16px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 12px;
+}
+button.gear {
+  background: none;
+  border: none;
+  color: var(--muted);
+  padding: 2px 6px;
+  font-size: 16px;
+}
+button.gear:hover {
+  color: var(--fg);
+}
+
+/* settings window */
+main.settings {
+  justify-content: flex-start;
+  overflow-y: auto;
+  user-select: none;
+}
+.intro {
+  margin: 0;
+  font-weight: 600;
+}
+.empty {
+  margin: 0;
+  color: var(--muted);
+}
+.apps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.apps li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--line);
+}
+.apps li:last-child {
+  border-bottom: none;
+}
+.apps .name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+button.remove {
+  background: none;
+  border: none;
+  color: var(--muted);
+  padding: 0 6px;
+  font-size: 16px;
+}
+button.remove:hover {
+  color: var(--fg);
+}
+.actions {
+  display: flex;
+  gap: 10px;
+}
+.picker {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.search {
+  font: inherit;
+  color: var(--fg);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 10px;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.apps.pick {
+  max-height: 180px;
+  overflow-y: auto;
+}
+.apps.pick li {
+  padding: 0;
+}
+button.row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  background: none;
+  border: none;
+  border-radius: 0;
+  text-align: left;
+}
+button.row:hover:not(:disabled) {
+  background: var(--btn);
+}
+button.row:disabled {
+  color: var(--muted);
+  cursor: default;
+}
+.tag {
+  font-size: 11px;
+  color: var(--muted);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 0 6px;
+  margin-left: auto;
+}
+.tag + .tag {
+  margin-left: 0;
+}
+.error {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.login {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 6px;
+}
+
+/* toast window */
+html:has(body.toast-page),
+body.toast-page {
+  background: transparent;
+}
+body.toast-page {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 8px;
+}
+.toast {
+  max-width: 100%;
+  padding: 9px 16px;
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--fg);
+  border: 1px solid var(--line);
+  box-shadow: 0 2px 10px rgb(0 0 0 / 0.25);
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.toast:empty {
+  display: none;
+}
