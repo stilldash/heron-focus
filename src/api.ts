@@ -40,6 +40,8 @@ export const openSettings = () => invoke<void>("open_settings");
 export interface BlockedApp {
   id: string;
   name: string;
+  /** Where the app lives, for its icon; missing in older settings. */
+  path?: string | null;
 }
 export interface Settings {
   blocked: BlockedApp[];
@@ -62,6 +64,8 @@ export const setBlocked = (apps: BlockedApp[]) => invoke<void>("set_blocked", { 
 export const listCandidateApps = () => invoke<CandidateApp[]>("list_candidate_apps");
 export const appFromPath = (path: string) =>
   invoke<CandidateApp | null>("app_from_path", { path });
+/** The app's icon as a `data:` URL, or null when there is none. */
+export const appIcon = (path: string) => invoke<string | null>("app_icon", { path });
 export const setLaunchAtLogin = (enabled: boolean) =>
   invoke<void>("set_launch_at_login", { enabled });
 

@@ -95,6 +95,7 @@ pub fn run() {
             commands::shortcut_error,
             commands::list_candidate_apps,
             commands::app_from_path,
+            commands::app_icon,
             commands::set_launch_at_login,
             commands::open_settings,
         ])

@@ -245,6 +245,7 @@ mod tests {
             .map(|id| BlockedApp {
                 id: id.to_string(),
                 name: id.to_string(),
+                path: None,
             })
             .collect()
     }

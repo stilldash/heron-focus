@@ -129,6 +129,15 @@ pub fn app_from_path(path: String) -> Res<Option<CandidateApp>> {
     Ok(apps::app_from_path(std::path::Path::new(&path)))
 }
 
+/// An app's icon as a `data:` URL, or `None` to keep the letter tile.
+/// Async and on a blocking thread so a slow disk never stalls the UI.
+#[tauri::command]
+pub async fn app_icon(path: String) -> Res<Option<String>> {
+    tauri::async_runtime::spawn_blocking(move || apps::app_icon(std::path::Path::new(&path)))
+        .await
+        .map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 pub fn set_launch_at_login(app: AppHandle, state: State<'_, AppState>, enabled: bool) -> Res<()> {
     if enabled {
