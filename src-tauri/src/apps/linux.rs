@@ -42,6 +42,21 @@ fn is_env_assignment(token: &str) -> bool {
     })
 }
 
+/// Interpreters and launchers: their basename says nothing about the app, and
+/// blocking one would signal every unrelated process running it.
+fn is_generic_launcher(base: &str) -> bool {
+    const GENERIC: &[&str] = &[
+        "sh", "bash", "dash", "zsh", "env", "python", "perl", "ruby", "node", "java", "flatpak",
+        "snap", "gjs", "electron", "wine", "mono", "dotnet", "xdg-open",
+    ];
+    let lower = base.to_ascii_lowercase();
+    // python3, python3.12, ...
+    let python_version = lower
+        .strip_prefix("python")
+        .is_some_and(|v| !v.is_empty() && v.chars().all(|c| c.is_ascii_digit() || c == '.'));
+    python_version || GENERIC.contains(&lower.as_str())
+}
+
 /// Basename of the program an `Exec=` line launches.
 fn exec_id(exec: &str) -> Option<String> {
     let tokens = exec_tokens(exec);
@@ -49,7 +64,7 @@ fn exec_id(exec: &str) -> Option<String> {
         .iter()
         .find(|t| t.as_str() != "env" && !is_env_assignment(t))?;
     let base = program.rsplit('/').next().unwrap_or(program);
-    (!base.is_empty()).then(|| base.to_string())
+    (!base.is_empty() && !is_generic_launcher(base)).then(|| base.to_string())
 }
 
 /// Parse the `[Desktop Entry]` group of a `.desktop` file.
@@ -167,6 +182,38 @@ mod tests {
     fn skips_env_prefix() {
         let app = parse_desktop_entry(&entry("Name=Code\nExec=env FOO=1 code %F")).unwrap();
         assert_eq!(app.id, "code");
+    }
+
+    #[test]
+    fn generic_launchers_are_excluded() {
+        for exec in [
+            "sh -c 'foo'",
+            "/bin/bash /opt/x/run.sh",
+            "env FOO=1 python3 /usr/bin/foo",
+            "/usr/bin/python3.12 app.py",
+            "python foo.py",
+            "perl x.pl",
+            "ruby x.rb",
+            "node app.js",
+            "java -jar x.jar",
+            "flatpak run org.x.App",
+            "snap run x",
+            "gjs app.js",
+            "electron .",
+            "wine app.exe",
+            "mono app.exe",
+            "dotnet app.dll",
+            "xdg-open %u",
+            "/usr/bin/zsh -c x",
+            "dash x",
+        ] {
+            assert!(
+                parse_desktop_entry(&entry(&format!("Name=X\nExec={exec}"))).is_none(),
+                "{exec}"
+            );
+        }
+        let app = parse_desktop_entry(&entry("Name=P\nExec=pythonista %U")).unwrap();
+        assert_eq!(app.id, "pythonista");
     }
 
     #[test]

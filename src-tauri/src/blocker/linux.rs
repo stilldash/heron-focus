@@ -1,6 +1,6 @@
 //! Linux `ProcessControl` over sysinfo and `SIGTERM`.
 //! Polite close only; never sends SIGKILL. A lingering app (e.g. a save
-//! dialog) is left alone and asked to close again on the next sweep.
+//! dialog) is asked to close again, at most once per grace window.
 
 use super::{CloseError, ProcessControl, RunningApp};
 use nix::errno::Errno;
@@ -46,9 +46,14 @@ impl ProcessControl for LinuxControl {
         terminate(app.pid)
     }
 
-    /// There is no "hide" on bare Linux: ask again.
+    /// There is no "hide" on bare Linux: ask again (throttled, see below).
     fn suppress(&self, app: &RunningApp) -> Result<(), CloseError> {
         terminate(app.pid)
+    }
+
+    /// Repeated SIGTERM makes many apps exit without saving: at most once per grace window.
+    fn suppress_interval(&self) -> std::time::Duration {
+        super::GRACE
     }
 }
 

@@ -161,11 +161,11 @@ impl ProcessControl for WinControl {
     }
 }
 
-/// No visible window: gone if the process is, otherwise nothing to act on
-/// this sweep (the Enforcer suppresses/retries later).
+/// No visible window: gone if the process is, otherwise `NoWindow` so the
+/// Enforcer reports nothing and tries again on the next sweep (tray apps).
 fn no_windows(pid: u32) -> Result<(), CloseError> {
     if pid_alive(pid) {
-        Ok(())
+        Err(CloseError::NoWindow)
     } else {
         Err(CloseError::Gone)
     }

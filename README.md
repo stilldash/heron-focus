@@ -14,8 +14,10 @@ with a short note: *you're in focus, 23 minutes in*. Stop whenever you want, wit
 - **Stopwatch by default.** Focus time counts up from zero. No target to hit, no guilt.
 - **Optional countdown.** 25 or 50 minute sessions when you want a fixed block.
 - **App blocking, nothing else.** Pick the apps that pull you away. During a session
-  they're closed politely (the way you'd quit them yourself), never force-killed, so you
-  don't lose unsaved work. Websites are deliberately out of scope.
+  they're closed politely (the way you'd quit them yourself) and never force-killed.
+  On macOS and Windows an app that asks to save simply stays open (and is hidden or
+  minimized). On Linux apps are asked to quit with SIGTERM: most save or prompt, but some
+  quit without asking to save. Websites are deliberately out of scope.
 - **No friction to stop.** End a session early at any time. No strict mode, no lock-in.
 - **Today's total.** See how long you've been in focus today.
 - **Quiet tray icon.** The timer lives behind the icon; click to see it.
@@ -57,6 +59,9 @@ Files: `settings.json`, `sessions.json` and `heartbeat.json`. Delete the folder 
 ## Known limitations in v1
 
 - **Linux:** apps launched via Flatpak can't be blocked yet.
+- **Linux:** apps started through a wrapper script (for example some browsers) may not be
+  detected, because the running program has a different name than the launcher.
+- **Windows:** apps that minimize to the tray when closed keep running in the background.
 - **Linux tray:** tray clicks are not delivered, so use the **Open Heron** item in the
   tray menu.
 - **Windows:** the installer is unsigned for now (see Install).

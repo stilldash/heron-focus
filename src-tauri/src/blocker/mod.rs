@@ -24,6 +24,19 @@ const PROTECTED: &[&str] = &[
     "systemd",
     "xorg",
     "xwayland",
+    // Windows shell hosts and session/system processes.
+    "shellexperiencehost.exe",
+    "startmenuexperiencehost.exe",
+    "searchhost.exe",
+    "searchapp.exe",
+    "textinputhost.exe",
+    "applicationframehost.exe",
+    "dwm.exe",
+    "csrss.exe",
+    "winlogon.exe",
+    "sihost.exe",
+    "ctfmon.exe",
+    "runtimebroker.exe",
 ];
 
 /// Heron itself, the OS shell and system processes are never touched.
@@ -48,6 +61,9 @@ pub struct Closed {
 pub enum CloseError {
     /// The process vanished before we could act on it.
     Gone,
+    /// The process has no window to act on yet (Windows apps that live in the
+    /// tray). Nothing was done: no toast, no tracking, retried on the next sweep.
+    NoWindow,
     Other(String),
 }
 
@@ -62,12 +78,19 @@ pub trait ProcessControl: Send {
     fn running(&self) -> Vec<RunningApp>;
     fn request_quit(&self, app: &RunningApp) -> Result<(), CloseError>;
     fn suppress(&self, app: &RunningApp) -> Result<(), CloseError>;
+    /// Minimum time between two `suppress` calls for the same pid. Zero means
+    /// every sweep. Linux's suppress is another SIGTERM, which must not be spammed.
+    fn suppress_interval(&self) -> Duration {
+        Duration::ZERO
+    }
 }
 
 pub struct Enforcer<C: ProcessControl> {
     control: C,
     /// pid -> time of first sight (when the polite close was requested).
     tracked: HashMap<u32, Instant>,
+    /// pid -> time of the last `suppress` call (for `suppress_interval`).
+    last_suppress: HashMap<u32, Instant>,
     /// lowercase app id -> time of last toast.
     last_toast: HashMap<String, Instant>,
 }
@@ -77,6 +100,7 @@ impl<C: ProcessControl> Enforcer<C> {
         Self {
             control,
             tracked: HashMap::new(),
+            last_suppress: HashMap::new(),
             last_toast: HashMap::new(),
         }
     }
@@ -85,6 +109,8 @@ impl<C: ProcessControl> Enforcer<C> {
         let running = self.control.running();
         self.tracked
             .retain(|pid, _| running.iter().any(|a| a.pid == *pid));
+        self.last_suppress
+            .retain(|pid, _| self.tracked.contains_key(pid));
 
         let mut closed = Vec::new();
         for app in &running {
@@ -103,17 +129,28 @@ impl<C: ProcessControl> Enforcer<C> {
                             });
                         }
                     }
-                    Err(CloseError::Gone) => {}
+                    // Not tracked: the close is requested again next sweep.
+                    Err(CloseError::Gone | CloseError::NoWindow) => {}
                     Err(CloseError::Other(msg)) => {
                         eprintln!("heron: failed to close {}: {msg}", app.id);
                         self.tracked.insert(app.pid, now);
                     }
                 },
                 Some(first_seen) if now.duration_since(first_seen) >= GRACE => {
+                    let interval = self.control.suppress_interval();
+                    let throttled = self
+                        .last_suppress
+                        .get(&app.pid)
+                        .is_some_and(|t| now.duration_since(*t) < interval);
+                    if throttled {
+                        continue;
+                    }
+                    self.last_suppress.insert(app.pid, now);
                     match self.control.suppress(app) {
-                        Ok(()) => {}
+                        Ok(()) | Err(CloseError::NoWindow) => {}
                         Err(CloseError::Gone) => {
                             self.tracked.remove(&app.pid);
+                            self.last_suppress.remove(&app.pid);
                         }
                         Err(CloseError::Other(msg)) => {
                             eprintln!("heron: failed to suppress {}: {msg}", app.id);
@@ -129,6 +166,7 @@ impl<C: ProcessControl> Enforcer<C> {
     /// Called on session end.
     pub fn reset(&mut self) {
         self.tracked.clear();
+        self.last_suppress.clear();
         self.last_toast.clear();
     }
 
@@ -155,6 +193,7 @@ mod tests {
         calls: Vec<String>,
         quit_result: Option<CloseError>,
         suppress_result: Option<CloseError>,
+        interval: Duration,
     }
 
     #[derive(Clone, Default)]
@@ -187,6 +226,9 @@ mod tests {
                 Some(e) => Err(e),
                 None => Ok(()),
             }
+        }
+        fn suppress_interval(&self) -> Duration {
+            self.0.lock().unwrap().interval
         }
         fn suppress(&self, app: &RunningApp) -> Result<(), CloseError> {
             let mut s = self.0.lock().unwrap();
@@ -264,6 +306,18 @@ mod tests {
             "explorer.exe",
             "gnome-shell",
             "Heron Focus.exe",
+            "ShellExperienceHost.exe",
+            "StartMenuExperienceHost.exe",
+            "SearchHost.exe",
+            "SearchApp.exe",
+            "TextInputHost.exe",
+            "ApplicationFrameHost.exe",
+            "DWM.exe",
+            "csrss.exe",
+            "winlogon.exe",
+            "sihost.exe",
+            "ctfmon.exe",
+            "RuntimeBroker.exe",
         ];
         fake.set(
             &ids.iter()
@@ -277,6 +331,41 @@ mod tests {
         assert!(fake.calls().is_empty());
         assert!(is_protected("XWayland"));
         assert!(!is_protected("com.x.app"));
+    }
+
+    #[test]
+    fn suppress_retry_is_throttled_by_control_interval() {
+        let (fake, mut e, t0) = setup();
+        fake.0.lock().unwrap().interval = GRACE;
+        let b = blocked(&["com.x.app"]);
+        fake.set(&[(1, "com.x.app")]);
+        e.sweep(&b, t0);
+        // Sweeps every 300 ms for 7 s: first suppress at 2.1 s, then once per 2 s.
+        let mut t = Duration::from_millis(300);
+        while t <= Duration::from_millis(7000) {
+            e.sweep(&b, t0 + t);
+            t += Duration::from_millis(300);
+        }
+        let suppresses = fake
+            .calls()
+            .iter()
+            .filter(|c| c.starts_with("suppress"))
+            .count();
+        assert_eq!(suppresses, 3, "{:?}", fake.calls());
+    }
+
+    #[test]
+    fn no_window_is_retried_without_toast_then_closed_once_a_window_appears() {
+        let (fake, mut e, t0) = setup();
+        let b = blocked(&["com.x.app"]);
+        fake.set(&[(1, "com.x.app")]);
+        fake.0.lock().unwrap().quit_result = Some(CloseError::NoWindow);
+        assert!(e.sweep(&b, t0).is_empty());
+        assert!(e.tracked.is_empty());
+        // Window appears: the next sweep sends the close and toasts.
+        let closed = e.sweep(&b, t0 + Duration::from_millis(300));
+        assert_eq!(fake.calls(), vec!["quit:1", "quit:1"]);
+        assert_eq!(closed.len(), 1);
     }
 
     #[test]

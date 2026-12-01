@@ -2,6 +2,7 @@
 //! `.exe` files chosen through the file picker.
 
 use super::CandidateApp;
+use crate::blocker::is_protected;
 use crate::blocker::windows::{processes, visible_windows};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -26,7 +27,7 @@ pub fn candidate_apps() -> Vec<CandidateApp> {
     let mut by_id: HashMap<String, CandidateApp> = HashMap::new();
     for p in processes()
         .into_iter()
-        .filter(|p| with_window.contains(&p.pid))
+        .filter(|p| with_window.contains(&p.pid) && !is_protected(&p.id))
     {
         by_id.entry(p.id.clone()).or_insert_with(|| CandidateApp {
             id: p.id,
