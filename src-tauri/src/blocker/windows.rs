@@ -8,8 +8,8 @@ use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 use windows::core::BOOL;
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetWindowThreadProcessId, IsWindowVisible, PostMessageW, ShowWindow, SW_MINIMIZE,
-    WM_CLOSE,
+    EnumWindows, GetWindowThreadProcessId, IsWindowVisible, PostMessageW, ShowWindowAsync,
+    SW_MINIMIZE, WM_CLOSE,
 };
 
 /// Stateless: the process table is read fresh on every call.
@@ -153,9 +153,9 @@ impl ProcessControl for WinControl {
             return no_windows(app.pid);
         }
         for hwnd in windows {
-            // SAFETY: plain show-state change on a window handle; a stale
+            // SAFETY: async show-state request (cannot block on a hung app); a stale
             // handle just makes the call a no-op.
-            let _ = unsafe { ShowWindow(hwnd, SW_MINIMIZE) };
+            let _ = unsafe { ShowWindowAsync(hwnd, SW_MINIMIZE) };
         }
         Ok(())
     }

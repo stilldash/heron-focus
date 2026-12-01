@@ -11,14 +11,14 @@ pub struct CandidateApp {
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(target_os = "macos")]
-pub use macos::{app_from_path, candidate_apps};
+pub use self::macos::{app_from_path, candidate_apps};
 
 #[cfg(any(target_os = "linux", test))]
 mod linux;
 #[cfg(target_os = "linux")]
-pub use linux::{app_from_path, candidate_apps};
+pub use self::linux::{app_from_path, candidate_apps};
 
 #[cfg(target_os = "windows")]
 mod windows;
 #[cfg(target_os = "windows")]
-pub use windows::{app_from_path, candidate_apps};
+pub use self::windows::{app_from_path, candidate_apps};
