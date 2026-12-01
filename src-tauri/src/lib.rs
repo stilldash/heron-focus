@@ -32,10 +32,19 @@ pub fn run() {
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             None,
         ))
+        .plugin(tauri_plugin_positioner::init())
+        .on_window_event(|window, event| {
+            if window.label() == "panel" {
+                if let tauri::WindowEvent::Focused(false) = event {
+                    tray::panel_blurred(window.app_handle());
+                }
+            }
+        })
         .setup(|app| {
             configure_platform(app);
             let dir = app.path().app_data_dir()?;
             app.manage(runtime::init_state(dir)?);
+            tray::init(app.handle())?;
             runtime::spawn_loop(app.handle().clone());
             Ok(())
         })

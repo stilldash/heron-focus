@@ -16,21 +16,33 @@ pub fn get_status(state: State<'_, AppState>) -> Res<StatusPayload> {
     Ok(runtime::payload_now(&state, Local::now()))
 }
 
-#[tauri::command]
-pub fn start_session(app: AppHandle, state: State<'_, AppState>, mode: Mode) -> Res<()> {
+/// Shared by the command and the tray menu.
+pub fn start(app: &AppHandle, mode: Mode) -> Res<()> {
+    let state = app.state::<AppState>();
     runtime::start_now(&state, mode, Local::now())?;
-    crate::tray::set_running(&app, true);
+    crate::tray::set_running(app, true);
     let _ = app.emit("status", runtime::payload_now(&state, Local::now()));
     Ok(())
 }
 
-#[tauri::command]
-pub fn stop_session(app: AppHandle, state: State<'_, AppState>) -> Res<()> {
+/// Shared by the command and the tray menu.
+pub fn stop(app: &AppHandle) {
+    let state = app.state::<AppState>();
     if let Some(session) = runtime::stop_now(&state, Local::now()) {
         let _ = app.emit("session-ended", &session);
-        crate::tray::set_running(&app, false);
+        crate::tray::set_running(app, false);
         let _ = app.emit("status", runtime::payload_now(&state, Local::now()));
     }
+}
+
+#[tauri::command]
+pub fn start_session(app: AppHandle, mode: Mode) -> Res<()> {
+    start(&app, mode)
+}
+
+#[tauri::command]
+pub fn stop_session(app: AppHandle) -> Res<()> {
+    stop(&app);
     Ok(())
 }
 
