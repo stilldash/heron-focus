@@ -3,6 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
 import {
   appFromPath,
+  appIcon,
   comboFromEvent,
   DEFAULT_GOAL,
   DEFAULT_SHORTCUT,
@@ -85,14 +86,183 @@ async function persist(apps: BlockedApp[]) {
   }
 }
 
+const sameId = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
 function isBlocked(id: string): boolean {
-  return settings.blocked.some((b) => b.id.toLowerCase() === id.toLowerCase());
+  return settings.blocked.some((b) => sameId(b.id, id));
 }
 
-function addApp(app: { id: string; name: string }) {
-  if (isBlocked(app.id)) return;
-  message = "";
-  void persist([...settings.blocked, { id: app.id, name: app.name }]);
+function byName(a: { name: string }, b: { name: string }): number {
+  return a.name.localeCompare(b.name, undefined, { sensitivity: "base" });
+}
+
+/* ---------- icons: letter tile now, real icon when it arrives ---------- */
+
+/** Icons fetched this window lifetime: data URL, or null for "none". */
+const iconCache = new Map<string, string | null>();
+const iconWaiters = new Map<string, HTMLElement[]>();
+const iconQueue: string[] = [];
+let iconsInFlight = 0;
+const ICON_CONCURRENCY = 4;
+
+function showIcon(tile: HTMLElement, url: string) {
+  if (tile.querySelector("img")) return;
+  const img = el("img");
+  img.alt = "";
+  img.draggable = false;
+  img.src = url;
+  img.addEventListener("load", () => tile.classList.add("has-img"), { once: true });
+  img.addEventListener("error", () => img.remove(), { once: true });
+  tile.append(img);
+}
+
+function pumpIcons() {
+  while (iconsInFlight < ICON_CONCURRENCY && iconQueue.length > 0) {
+    const path = iconQueue.shift() as string;
+    iconsInFlight++;
+    appIcon(path)
+      .catch(() => null)
+      .then((url) => {
+        iconCache.set(path, url);
+        for (const tile of iconWaiters.get(path) ?? []) if (url) showIcon(tile, url);
+        iconWaiters.delete(path);
+      })
+      .finally(() => {
+        iconsInFlight--;
+        pumpIcons();
+      });
+  }
+}
+
+/** Queue an icon fetch; `urgent` moves it to the front (rows on screen). */
+function requestIcon(path: string, tile: HTMLElement, urgent = false) {
+  const cached = iconCache.get(path);
+  if (cached !== undefined) {
+    if (cached) showIcon(tile, cached);
+    return;
+  }
+  const waiting = iconWaiters.get(path);
+  if (waiting) {
+    if (!waiting.includes(tile)) waiting.push(tile);
+    const queued = iconQueue.indexOf(path);
+    if (urgent && queued > 0) iconQueue.unshift(...iconQueue.splice(queued, 1));
+    return;
+  }
+  iconWaiters.set(path, [tile]);
+  if (urgent) iconQueue.unshift(path);
+  else iconQueue.push(path);
+  pumpIcons();
+}
+
+/** Letter tile now; the real icon replaces it when (and if) it arrives. */
+function iconTile(name: string, path: string | null | undefined): HTMLElement {
+  const tile = el("span", "icon");
+  tile.setAttribute("aria-hidden", "true");
+  tile.append(el("span", "letter", (name.trim()[0] ?? "?").toUpperCase()));
+  if (path) {
+    tile.dataset.path = path;
+    requestIcon(path, tile);
+  }
+  return tile;
+}
+
+/* ---------- picker state ---------- */
+
+interface Entry {
+  id: string;
+  name: string;
+  path: string | null;
+  running: boolean;
+}
+
+/** Rows in display order, fixed between re-sorts so clicks don't shuffle them. */
+let entries: Entry[] = [];
+/** How many leading `entries` were selected at the last sort. */
+let selectedAtSort = 0;
+let pickerScroll = 0;
+/** The app scan is in flight. */
+let loadingApps = false;
+/** Put the caret in the search field on the next render. */
+let focusSearch = false;
+
+function pathFor(id: string): string | null {
+  return candidates.find((c) => sameId(c.id, id))?.path ?? null;
+}
+
+/** Selected apps first, then the rest; both alphabetical. Blocked apps the
+ * scan didn't find (e.g. added with Browse) still get a row. */
+function sortEntries() {
+  const all: Entry[] = candidates.map((c) => ({ ...c }));
+  for (const b of settings.blocked) {
+    if (!all.some((e) => sameId(e.id, b.id))) {
+      all.push({ id: b.id, name: b.name, path: b.path ?? null, running: false });
+    }
+  }
+  const on = all.filter((e) => isBlocked(e.id)).sort(byName);
+  const off = all.filter((e) => !isBlocked(e.id)).sort(byName);
+  entries = [...on, ...off];
+  selectedAtSort = on.length;
+}
+
+function setPickerError(text: string) {
+  message = text;
+  const p = root.querySelector<HTMLElement>(".picker .error");
+  if (p) {
+    p.textContent = text;
+    p.hidden = !text;
+  }
+}
+
+function setRowState(row: HTMLElement, on: boolean) {
+  row.setAttribute("aria-checked", String(on));
+  row.classList.toggle("on", on);
+}
+
+async function toggle(entry: Entry, row: HTMLElement) {
+  const on = !isBlocked(entry.id);
+  const app: BlockedApp = { id: entry.id, name: entry.name, path: entry.path };
+  const removed = settings.blocked.find((b) => sameId(b.id, entry.id));
+  const next = on
+    ? [...settings.blocked, app]
+    : settings.blocked.filter((b) => !sameId(b.id, entry.id));
+  rev++;
+  settings.blocked = next;
+  setRowState(row, on);
+  setPickerError("");
+  try {
+    await setBlocked(next);
+  } catch (e) {
+    // Undo just this row; later toggles may already have landed.
+    settings.blocked = on
+      ? settings.blocked.filter((b) => !sameId(b.id, entry.id))
+      : [...settings.blocked, removed ?? app];
+    setRowState(row, !on);
+    setPickerError(errText(e));
+  }
+}
+
+/** Save the new app and show it ticked at the top of the list. */
+async function addApp(found: CandidateApp) {
+  if (!isBlocked(found.id)) {
+    if (!candidates.some((c) => sameId(c.id, found.id))) candidates.push(found);
+    rev++;
+    const previous = settings.blocked;
+    settings.blocked = [...previous, { id: found.id, name: found.name, path: found.path }];
+    try {
+      await setBlocked(settings.blocked);
+    } catch (e) {
+      settings.blocked = previous;
+      setPickerError(errText(e));
+      return;
+    }
+  }
+  if (picking) {
+    sortEntries();
+    pickerScroll = 0;
+    fillPicker();
+  } else {
+    render();
+  }
 }
 
 function defaultPathForOs(): { defaultPath?: string } {
@@ -103,7 +273,7 @@ function defaultPathForOs(): { defaultPath?: string } {
 }
 
 async function browse() {
-  message = "";
+  setPickerError("");
   try {
     const picked = await open({
       multiple: false,
@@ -114,14 +284,12 @@ async function browse() {
     if (typeof picked !== "string") return;
     const found = await appFromPath(picked);
     if (!found) {
-      message = "Not an app Heron can block.";
-      render();
+      setPickerError("Not an app Heron can block.");
       return;
     }
-    addApp(found);
+    await addApp(found);
   } catch (e) {
-    message = errText(e);
-    render();
+    setPickerError(errText(e));
   }
 }
 
@@ -129,12 +297,35 @@ async function openPicker() {
   message = "";
   query = "";
   picking = true;
+  pickerScroll = 0;
   candidates = [];
+  loadingApps = true;
+  focusSearch = true;
+  sortEntries();
   render();
   try {
     candidates = await listCandidateApps();
   } catch (e) {
     message = errText(e);
+  }
+  loadingApps = false;
+  if (!picking) return;
+  sortEntries();
+  render();
+}
+
+/** Fill in paths the scan knows for apps saved before paths were kept. */
+function withKnownPaths(apps: BlockedApp[]): BlockedApp[] {
+  return apps.map((b) => (b.path ? b : { ...b, path: pathFor(b.id) ?? b.path ?? null }));
+}
+
+function closePicker() {
+  picking = false;
+  query = "";
+  const enriched = withKnownPaths(settings.blocked);
+  if (enriched.some((b, i) => b.path !== settings.blocked[i].path)) {
+    settings.blocked = enriched;
+    void setBlocked(enriched).catch(() => {});
   }
   render();
 }
@@ -148,7 +339,9 @@ function blockedSection(): HTMLElement {
   const ul = el("ul", "apps");
   for (const a of settings.blocked) {
     const li = el("li");
-    li.append(el("span", "name", a.name));
+    const label = el("span", "app-label");
+    label.append(iconTile(a.name, a.path ?? pathFor(a.id)), el("span", "name", a.name));
+    li.append(label);
     const x = button("×", "remove", () =>
       void persist(settings.blocked.filter((b) => b.id !== a.id)),
     );
@@ -160,10 +353,70 @@ function blockedSection(): HTMLElement {
   return section;
 }
 
-function closePicker() {
-  picking = false;
-  query = "";
-  render();
+function pickRow(entry: Entry): HTMLLIElement {
+  const li = el("li", "pick-row");
+  const row = el("button", "row");
+  row.type = "button";
+  row.setAttribute("role", "checkbox");
+  setRowState(row, isBlocked(entry.id));
+  row.append(
+    el("span", "check"),
+    iconTile(entry.name, entry.path),
+    el("span", "name", entry.name),
+  );
+  if (entry.running) row.append(el("span", "tag", "running"));
+  row.addEventListener("click", () => void toggle(entry, row));
+  li.append(row);
+  li.dataset.name = entry.name.toLowerCase();
+  return li;
+}
+
+/** Rebuild the rows in the current sort order (open, Enter, Browse). */
+function fillPicker() {
+  const list = root.querySelector<HTMLUListElement>(".picker .apps.pick");
+  if (!list) return;
+  list.replaceChildren();
+  entries.forEach((entry, i) => {
+    if (i === selectedAtSort && i > 0) {
+      const sep = el("li", "sep", "Other apps");
+      sep.setAttribute("role", "presentation");
+      list.append(sep);
+    }
+    list.append(pickRow(entry));
+  });
+  applyFilter();
+  list.scrollTop = pickerScroll;
+}
+
+/** Show rows whose name matches the query, without rebuilding them. */
+function applyFilter() {
+  const list = root.querySelector<HTMLUListElement>(".picker .apps.pick");
+  const none = root.querySelector<HTMLElement>(".picker .no-match");
+  if (!list || !none) return;
+  const q = query.trim().toLowerCase();
+  let before = 0;
+  let after = 0;
+  let sep: HTMLElement | null = null;
+  for (const li of Array.from(list.children) as HTMLElement[]) {
+    if (li.classList.contains("sep")) {
+      sep = li;
+      continue;
+    }
+    const show = (li.dataset.name ?? "").includes(q);
+    li.hidden = !show;
+    if (show) {
+      if (sep) after++;
+      else before++;
+    }
+  }
+  if (sep) sep.hidden = before === 0 || after === 0;
+  // Fetch the icons of the first rows now on screen before the rest.
+  const shown = Array.from(list.querySelectorAll<HTMLElement>(".pick-row:not([hidden]) .icon"));
+  for (const tile of shown.slice(0, 12).reverse()) {
+    if (tile.dataset.path) requestIcon(tile.dataset.path, tile, true);
+  }
+  none.hidden = loadingApps || before + after > 0;
+  list.hidden = before + after === 0;
 }
 
 function pickerSection(): HTMLElement {
@@ -171,46 +424,64 @@ function pickerSection(): HTMLElement {
   const input = el("input", "search");
   input.type = "search";
   input.placeholder = "Search apps";
+  input.spellcheck = false;
+  input.autocomplete = "off";
+  input.setAttribute("autocorrect", "off");
+  input.setAttribute("autocapitalize", "off");
+  input.setAttribute("aria-label", "Search apps");
   input.value = query;
-  const list = el("ul", "apps pick");
-  const fill = () => {
-    list.replaceChildren();
-    const q = query.trim().toLowerCase();
-    const shown = candidates.filter((c) => c.name.toLowerCase().includes(q));
-    for (const c of shown) {
-      const li = el("li");
-      const added = isBlocked(c.id);
-      const b = el("button", "row");
-      b.type = "button";
-      b.disabled = added;
-      b.append(el("span", "name", c.name));
-      if (c.running) b.append(el("span", "tag", "running"));
-      if (added) b.append(el("span", "tag", "added"));
-      b.addEventListener("click", () => {
-        addApp(c);
-        fill();
-      });
-      li.append(b);
-      list.append(li);
-    }
-  };
   input.addEventListener("input", () => {
     query = input.value;
-    fill();
+    applyFilter();
   });
-  fill();
+  input.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter") return;
+    e.preventDefault();
+    const first = root.querySelector<HTMLElement>(".picker .pick-row:not([hidden]) .row");
+    const index = first
+      ? Array.from(root.querySelectorAll(".picker .pick-row .row")).indexOf(first)
+      : -1;
+    const entry = entries[index];
+    if (!query.trim() || !entry || !first) return;
+    query = "";
+    input.value = "";
+    void (async () => {
+      if (!isBlocked(entry.id)) await toggle(entry, first);
+      sortEntries();
+      pickerScroll = 0;
+      fillPicker();
+    })();
+  });
+
+  const list = el("ul", "apps pick");
+  list.setAttribute("aria-label", "Apps");
+  list.addEventListener("scroll", () => {
+    pickerScroll = list.scrollTop;
+  });
+  const none = el("p", "no-match");
+  none.append("No matches. Try ", button("Browse…", "link inline", () => void browse()));
+  none.hidden = true;
+  const loading = loadingApps && entries.length === 0;
+  if (loading) list.append(el("li", "loading", "Looking for apps…"));
+
+  const error = el("p", "error", message);
+  error.hidden = !message;
   const done = button("Done", "", closePicker);
   const other = button("Not in the list? Browse…", "link", () => void browse());
   const foot = el("div", "picker-foot");
   foot.append(other, done);
-  input.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") closePicker();
+  section.append(input, list, none, error, foot);
+  const focus = focusSearch;
+  focusSearch = false;
+  queueMicrotask(() => {
+    if (!loading) fillPicker();
+    if (focus) {
+      input.focus();
+      input.setSelectionRange(input.value.length, input.value.length);
+    }
   });
-  section.append(input, list, foot);
-  queueMicrotask(() => input.focus());
   return section;
 }
-
 
 function switchInput(checked: boolean, label: string, onChange: (on: boolean) => void): HTMLInputElement {
   const box = el("input", "switch");
@@ -436,6 +707,10 @@ function timerSection(): HTMLElement {
 }
 
 function render() {
+  const active = document.activeElement;
+  if (picking && active instanceof HTMLInputElement && active.classList.contains("search")) {
+    focusSearch = true;
+  }
   root.replaceChildren();
   const main = el("main", "settings");
   if (!settings.onboardingDone) {
@@ -443,16 +718,16 @@ function render() {
   } else {
     main.append(el("h2", "section-title", "Apps to close during focus"));
   }
-  main.append(blockedSection());
-
   if (picking) {
+    // The checklist replaces the compact list while it is open.
     main.append(pickerSection());
   } else {
+    main.append(blockedSection());
     const actions = el("div", "actions");
     actions.append(button("Add app…", "", () => void openPicker()));
     main.append(actions);
+    if (message) main.append(el("p", "error", message));
   }
-  if (message) main.append(el("p", "error", message));
   main.append(timerSection());
 
   const label = el("label", "login");

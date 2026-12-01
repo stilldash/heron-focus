@@ -377,6 +377,7 @@ mod tests {
         state.settings.lock().unwrap().blocked = vec![BlockedApp {
             id: "com.x.app".into(),
             name: "X".into(),
+            path: None,
         }];
         let fake = FakeControl::default();
         let enforcer = Enforcer::new(fake.clone());

@@ -1,7 +1,15 @@
 //! macOS app discovery: scans app bundles and merges running apps.
 
-use super::CandidateApp;
-use objc2_app_kit::{NSApplicationActivationPolicy, NSWorkspace};
+use super::{data_url, CandidateApp, ICON_SIZE};
+use objc2::rc::autoreleasepool;
+use objc2::runtime::AnyObject;
+use objc2::AllocAnyThread;
+use objc2_app_kit::{
+    NSApplicationActivationPolicy, NSBitmapImageFileType, NSBitmapImageRep,
+    NSBitmapImageRepPropertyKey, NSDeviceRGBColorSpace, NSGraphicsContext, NSImageInterpolation,
+    NSWorkspace,
+};
+use objc2_foundation::{NSDictionary, NSPoint, NSRect, NSSize, NSString};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
@@ -100,6 +108,48 @@ pub fn candidate_apps() -> Vec<CandidateApp> {
     apps
 }
 
+/// The Finder icon of a bundle, drawn into a square bitmap and PNG-encoded.
+/// AppKit allows this off the main thread: it draws into a private bitmap.
+pub fn app_icon(path: &Path) -> Option<String> {
+    if !path.exists() {
+        return None;
+    }
+    let path = path.to_str()?;
+    autoreleasepool(|_| {
+        let image = NSWorkspace::sharedWorkspace().iconForFile(&NSString::from_str(path));
+        let px = ICON_SIZE as isize;
+        // SAFETY: null planes ask AppKit to allocate the pixel buffer itself.
+        let rep = unsafe {
+            NSBitmapImageRep::initWithBitmapDataPlanes_pixelsWide_pixelsHigh_bitsPerSample_samplesPerPixel_hasAlpha_isPlanar_colorSpaceName_bytesPerRow_bitsPerPixel(
+                NSBitmapImageRep::alloc(),
+                std::ptr::null_mut(),
+                px,
+                px,
+                8,
+                4,
+                true,
+                false,
+                NSDeviceRGBColorSpace,
+                0,
+                0,
+            )
+        }?;
+        let ctx = NSGraphicsContext::graphicsContextWithBitmapImageRep(&rep)?;
+        let previous = NSGraphicsContext::currentContext();
+        NSGraphicsContext::setCurrentContext(Some(&ctx));
+        ctx.setImageInterpolation(NSImageInterpolation::High);
+        let side = ICON_SIZE as f64;
+        image.drawInRect(NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(side, side)));
+        ctx.flushGraphics();
+        NSGraphicsContext::setCurrentContext(previous.as_deref());
+        let props = NSDictionary::<NSBitmapImageRepPropertyKey, AnyObject>::new();
+        // SAFETY: an empty properties dictionary is valid for PNG.
+        let png =
+            unsafe { rep.representationUsingType_properties(NSBitmapImageFileType::PNG, &props) }?;
+        Some(data_url("image/png", &png.to_vec()))
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -110,5 +160,25 @@ mod tests {
         assert!(apps
             .iter()
             .any(|a| a.id.eq_ignore_ascii_case("com.apple.calculator")));
+    }
+
+    #[test]
+    fn calculator_icon_is_png() {
+        use base64::Engine;
+        let url = app_icon(Path::new("/System/Applications/Calculator.app")).unwrap();
+        let b64 = url.strip_prefix("data:image/png;base64,").unwrap();
+        let png = base64::engine::general_purpose::STANDARD
+            .decode(b64)
+            .unwrap();
+        assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n");
+        // IHDR width and height.
+        assert_eq!(&png[16..24], &[0, 0, 0, 64, 0, 0, 0, 64]);
+    }
+
+    #[test]
+    fn icon_off_main_thread_and_missing_path() {
+        let t = std::thread::spawn(|| app_icon(Path::new("/System/Applications/Calculator.app")));
+        assert!(t.join().unwrap().is_some());
+        assert!(app_icon(Path::new("/nope/Missing.app")).is_none());
     }
 }

@@ -25,6 +25,9 @@ pub const GOAL_RANGE: RangeInclusive<u32> = 0..=960;
 pub struct BlockedApp {
     pub id: String,
     pub name: String,
+    /// Where the app lives, for its icon in settings; older files lack it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -132,6 +135,7 @@ mod tests {
         BlockedApp {
             id: id.into(),
             name: name.into(),
+            path: None,
         }
     }
 
@@ -178,6 +182,21 @@ mod tests {
         let raw = std::fs::read_to_string(d.path().join("settings.json")).unwrap();
         assert!(raw.contains(r#""shortcut": null"#));
         assert_eq!(Settings::load(d.path()), s);
+    }
+
+    #[test]
+    fn blocked_app_path_roundtrips_and_is_omitted_when_unknown() {
+        let d = TempDir::new().unwrap();
+        let mut with_path = app("tg", "Telegram");
+        with_path.path = Some("/Applications/Telegram.app".into());
+        let s = Settings {
+            blocked: vec![with_path, app("slack", "Slack")],
+            ..Settings::default()
+        };
+        s.save(d.path()).unwrap();
+        assert_eq!(Settings::load(d.path()), s);
+        let raw = std::fs::read_to_string(d.path().join("settings.json")).unwrap();
+        assert_eq!(raw.matches("\"path\"").count(), 1, "{raw}");
     }
 
     #[test]
