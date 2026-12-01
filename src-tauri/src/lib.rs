@@ -73,9 +73,8 @@ pub fn run() {
                 .unwrap()
                 .onboarding_done;
             if first_run {
-                if let Some(w) = app.get_webview_window("settings") {
-                    let _ = w.show();
-                    let _ = w.set_focus();
+                if let Err(e) = commands::show_settings(app.handle()) {
+                    eprintln!("heron: failed to show settings: {e}");
                 }
             }
             Ok(())

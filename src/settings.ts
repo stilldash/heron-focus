@@ -1,4 +1,5 @@
 import "./style.css";
+import { listen } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
 import {
   appFromPath,
@@ -18,6 +19,8 @@ let picking = false;
 let candidates: CandidateApp[] = [];
 let query = "";
 let message = "";
+/** Bumped on every local change; stale loads are discarded. */
+let rev = 0;
 
 function el<K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -42,6 +45,7 @@ function errText(e: unknown): string {
 }
 
 async function persist(apps: BlockedApp[]) {
+  rev++;
   const previous = settings.blocked;
   settings.blocked = apps;
   render();
@@ -200,6 +204,7 @@ function render() {
   box.checked = settings.launchAtLogin;
   box.addEventListener("change", async () => {
     const want = box.checked;
+    rev++;
     try {
       await setLaunchAtLogin(want);
       settings.launchAtLogin = want;
@@ -216,9 +221,13 @@ function render() {
 }
 
 async function init() {
+  const seen = rev;
   try {
-    settings = await getSettings();
+    const loaded = await getSettings();
+    if (seen !== rev) return;
+    settings = loaded;
   } catch (e) {
+    if (seen !== rev) return;
     message = errText(e);
   }
   render();
@@ -228,8 +237,8 @@ window.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && picking) closePicker();
 });
 
-// The window is hidden and reused: refresh state and reset the picker on show.
-window.addEventListener("focus", () => {
+// The window is hidden and reused: Rust emits this each time it shows it.
+void listen("settings-shown", () => {
   picking = false;
   query = "";
   message = "";

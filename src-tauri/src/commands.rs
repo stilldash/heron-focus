@@ -82,11 +82,17 @@ pub fn set_launch_at_login(app: AppHandle, state: State<'_, AppState>, enabled: 
     settings.save(&state.dir).map_err(|e| e.to_string())
 }
 
-#[tauri::command]
-pub fn open_settings(app: AppHandle) -> Res<()> {
+/// Show and focus the settings window, telling its page to refresh.
+pub fn show_settings(app: &AppHandle) -> Res<()> {
     let window = app
         .get_webview_window("settings")
         .ok_or("settings window missing")?;
     window.show().map_err(|e| e.to_string())?;
-    window.set_focus().map_err(|e| e.to_string())
+    window.set_focus().map_err(|e| e.to_string())?;
+    window.emit("settings-shown", ()).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn open_settings(app: AppHandle) -> Res<()> {
+    show_settings(&app)
 }
