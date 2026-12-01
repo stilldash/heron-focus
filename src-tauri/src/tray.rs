@@ -38,6 +38,11 @@ pub fn init(app: &AppHandle) -> tauri::Result<()> {
     let settings = MenuItem::with_id(app, "settings", "Settings…", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit Heron", true, None::<&str>)?;
     let sep = PredefinedMenuItem::separator(app)?;
+    #[cfg(target_os = "linux")]
+    let open = MenuItem::with_id(app, "open", "Open Heron", true, None::<&str>)?;
+    #[cfg(target_os = "linux")]
+    let menu = Menu::with_items(app, &[&open, &start, &stop, &sep, &settings, &quit])?;
+    #[cfg(not(target_os = "linux"))]
     let menu = Menu::with_items(app, &[&start, &stop, &sep, &settings, &quit])?;
 
     app.manage(Handles { start, stop });
@@ -48,6 +53,8 @@ pub fn init(app: &AppHandle) -> tauri::Result<()> {
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id.as_ref() {
+            #[cfg(target_os = "linux")]
+            "open" => show_panel(app),
             "start" => {
                 let _ = commands::start(app, Mode::Stopwatch);
             }
@@ -55,24 +62,13 @@ pub fn init(app: &AppHandle) -> tauri::Result<()> {
             "settings" => {
                 let _ = commands::open_settings(app.clone());
             }
-            "quit" => app.exit(0),
+            "quit" => {
+                commands::stop(app);
+                app.exit(0);
+            }
             _ => {}
         })
-        .on_tray_event_forward();
-    if let Some(img) = icon(false) {
-        builder = builder.icon_templated(img);
-    }
-    builder.build(app)?;
-    Ok(())
-}
-
-trait ForwardTrayEvents {
-    fn on_tray_event_forward(self) -> Self;
-}
-
-impl ForwardTrayEvents for TrayIconBuilder<Wry> {
-    fn on_tray_event_forward(self) -> Self {
-        self.on_tray_icon_event(|tray: &TrayIcon, event| {
+        .on_tray_icon_event(|tray: &TrayIcon, event| {
             tauri_plugin_positioner::on_tray_event(tray.app_handle(), &event);
             if let TrayIconEvent::Click {
                 button: MouseButton::Left,
@@ -82,8 +78,12 @@ impl ForwardTrayEvents for TrayIconBuilder<Wry> {
             {
                 toggle_panel(tray.app_handle());
             }
-        })
+        });
+    if let Some(img) = icon(false) {
+        builder = builder.icon_templated(img);
     }
+    builder.build(app)?;
+    Ok(())
 }
 
 #[cfg(any(target_os = "macos", target_os = "windows"))]
@@ -108,6 +108,14 @@ fn toggle_panel(app: &AppHandle) {
     if recently_blurred {
         return;
     }
+    show_panel(app);
+}
+
+fn show_panel(app: &AppHandle) {
+    let Some(panel) = app.get_webview_window("panel") else {
+        return;
+    };
+    // Positioning is best effort (no tray position exists on Linux).
     let _ = panel.as_ref().window().move_window(PANEL_POSITION);
     let _ = panel.show();
     let _ = panel.set_focus();
