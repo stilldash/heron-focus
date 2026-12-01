@@ -17,16 +17,44 @@ so a little coordination up front saves everyone time.
 You'll need:
 
 - Rust, stable toolchain (`rustup`)
-- Node.js LTS
+- Node.js 22
 - The [Tauri prerequisites](https://tauri.app/start/prerequisites/) for your OS
 
-Build and run instructions will land here with the first code drop.
+Then:
+
+```sh
+npm ci
+npm run tauri dev      # run the app with hot reload
+npm run lint           # frontend type check
+npm run icons          # regenerate app and tray icons
+cd src-tauri
+cargo test
+cargo clippy -- -D warnings
+cargo fmt
+```
+
+## Never force-kill
+
+Heron Focus only ever asks apps to close: macOS `terminate()`, Windows `WM_CLOSE`,
+Linux `SIGTERM`. If an app is still running after 2 seconds, it is hidden or minimized,
+or retried on the next sweep. Never add `SIGKILL`, `TerminateProcess` or `kill -9`
+paths: users must not lose unsaved work. The app also never touches itself, the OS shell
+or system processes.
+
+## Cutting a release
+
+1. Bump the version in `src-tauri/tauri.conf.json`, `package.json` and
+   `src-tauri/Cargo.toml` (keep them equal).
+2. Move the **Unreleased** notes in `CHANGELOG.md` under the new version and date.
+3. Commit, then tag and push: `git tag vX.Y.Z && git push origin vX.Y.Z`.
+4. The Release workflow builds macOS, Windows and Linux and creates a **draft** GitHub
+   Release. Review the assets and notes, then publish it.
 
 ## Pull requests
 
 - Branch from `main`, keep each PR focused on one change.
 - Run the formatters and tests before pushing (`cargo fmt`, `cargo clippy`, `cargo test`,
-  plus the frontend lint/test scripts once they exist).
+  plus `npm run lint`).
 - Write commit messages in the [Conventional Commits](https://www.conventionalcommits.org)
   style, e.g. `fix(blocker): don't re-close an app the user just allowed`.
 - Update `CHANGELOG.md` under **Unreleased** for anything user-visible.
