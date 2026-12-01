@@ -45,7 +45,8 @@ or system processes.
 
 1. Bump the version in `src-tauri/tauri.conf.json`, `package.json` and
    `src-tauri/Cargo.toml` (keep them equal).
-2. Move the **Unreleased** notes in `CHANGELOG.md` under the new version and date.
+2. In `CHANGELOG.md`, rename the version heading (e.g. `## [0.1.0] - Unreleased`) to the
+   release date, and keep an empty `## [Unreleased]` section on top.
 3. Commit, then tag and push: `git tag vX.Y.Z && git push origin vX.Y.Z`.
 4. The Release workflow builds macOS, Windows and Linux and creates a **draft** GitHub
    Release. Review the assets and notes, then publish it.
