@@ -1,9 +1,13 @@
 pub mod apps;
 pub mod blocker;
+pub mod commands;
 pub mod format;
+pub mod runtime;
 pub mod session;
 pub mod settings;
 pub mod stats;
+pub mod toast;
+pub mod tray;
 
 use tauri::Manager;
 
@@ -24,10 +28,28 @@ pub fn run() {
                 let _ = panel.set_focus();
             }
         }))
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            None,
+        ))
         .setup(|app| {
             configure_platform(app);
+            let dir = app.path().app_data_dir()?;
+            app.manage(runtime::init_state(dir)?);
+            runtime::spawn_loop(app.handle().clone());
             Ok(())
         })
+        .invoke_handler(tauri::generate_handler![
+            commands::get_status,
+            commands::start_session,
+            commands::stop_session,
+            commands::get_settings,
+            commands::set_blocked,
+            commands::list_candidate_apps,
+            commands::app_from_path,
+            commands::set_launch_at_login,
+            commands::open_settings,
+        ])
         .run(tauri::generate_context!())
         .expect("error while running Heron Focus");
 }

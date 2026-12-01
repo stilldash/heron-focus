@@ -3,5 +3,5 @@
   "identifier": "default",
   "description": "Capability for the Heron Focus windows",
   "windows": ["panel", "settings", "toast"],
-  "permissions": ["core:default"]
+  "permissions": ["core:default", "autostart:default"]
 }

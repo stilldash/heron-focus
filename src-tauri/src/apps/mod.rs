@@ -1,6 +1,7 @@
 //! App discovery for the settings picker.
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct CandidateApp {
     pub id: String,
     pub name: String,
