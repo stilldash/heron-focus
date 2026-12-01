@@ -644,7 +644,14 @@ function timerSection(): HTMLElement {
   p0.addEventListener("change", commitPresets);
   p1.addEventListener("change", commitPresets);
   list.append(
-    row("Countdowns", p0, el("span", "unit", "min"), p1, el("span", "unit", "min")),
+    row(
+      "Countdowns",
+      p0,
+      el("span", "unit", "min"),
+      p1,
+      el("span", "unit", "min"),
+      el("span", "switch-slot"),
+    ),
   );
 
   // Daily goal

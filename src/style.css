@@ -701,9 +701,17 @@ button.link.inline {
   box-shadow: 0 0 0 3px var(--ring);
 }
 .unit {
+  /* Same width for "h" and "min" so the timer fields line up in columns. */
+  min-width: 2.2em;
   color: var(--muted);
   font-size: 12px;
   margin-right: 4px;
+}
+/* Empty slot the width of a switch, for rows that have none. */
+.switch-slot {
+  flex: none;
+  width: 30px;
+  margin-left: 4px;
 }
 .off {
   color: var(--muted);
