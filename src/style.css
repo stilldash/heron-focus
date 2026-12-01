@@ -469,6 +469,28 @@ button.remove:hover {
   flex-direction: column;
   gap: 8px;
 }
+.picker-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.picker-foot button:last-child {
+  min-width: 96px;
+}
+button.link {
+  background: none;
+  border: none;
+  box-shadow: none;
+  padding: 6px 2px;
+  color: var(--muted);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+button.link:hover {
+  background: none;
+  color: var(--fg);
+}
 .search {
   font: inherit;
   color: var(--fg);
