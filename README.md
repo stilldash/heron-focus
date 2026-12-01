@@ -12,7 +12,10 @@ with a short note: *you're in focus, 23 minutes in*. Stop whenever you want, wit
 ## Features
 
 - **Stopwatch by default.** Focus time counts up from zero. No target to hit, no guilt.
-- **Optional countdown.** 25 or 50 minute sessions when you want a fixed block.
+- **Optional countdown.** Two one-click countdowns, 25 and 50 minutes by default. Set
+  them to anything from 1 to 180 minutes in Settings.
+- **Start/Stop from anywhere.** A global shortcut (⌥⌘F on macOS, Ctrl+Alt+F elsewhere)
+  starts a stopwatch or stops the running session. Change it or turn it off in Settings.
 - **App blocking, nothing else.** Pick the apps that pull you away. During a session
   they're closed politely (the way you'd quit them yourself) and never force-killed.
   On macOS and Windows an app that asks to save simply stays open (and is hidden or
@@ -20,6 +23,10 @@ with a short note: *you're in focus, 23 minutes in*. Stop whenever you want, wit
   quit without asking to save. Websites are deliberately out of scope.
 - **No friction to stop.** End a session early at any time. No strict mode, no lock-in.
 - **Today's total.** See how long you've been in focus today.
+- **This week.** Seven small bars in the panel show your focus time for the last seven
+  days.
+- **A gentle daily goal.** A thin ring next to today's total fills up as you go (3 hours
+  by default). No streaks, no nagging; set it to 0 to turn it off.
 - **Quiet tray icon.** The timer lives behind the icon; click to see it.
 - **Private.** No account, no cloud, no telemetry. Your data stays on your computer.
 - **macOS, Windows and Linux.**
