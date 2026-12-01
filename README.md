@@ -35,8 +35,8 @@ Download the latest build from the
 [Releases](https://github.com/stilldash/heron-focus/releases) page.
 
 - **macOS:** universal DMG (Apple Silicon and Intel). Release builds are signed and
-  notarized once Apple signing is configured; until then macOS may ask you to confirm
-  opening it (right-click, then **Open**).
+  notarized once Apple signing is configured; until then, try to open the app once,
+  then go to System Settings, Privacy & Security, and click **Open Anyway**.
 - **Windows:** NSIS installer. It is not code-signed yet, so SmartScreen may warn you:
   click **More info**, then **Run anyway**.
 - **Linux:** AppImage or `.deb`.
