@@ -57,7 +57,8 @@ pub struct StatusPayload {
 /// Loop-local bookkeeping carried between steps.
 #[derive(Default)]
 pub struct LoopState {
-    was_running: bool,
+    /// `started_at` of the session seen on the previous step.
+    running_since: Option<DateTime<Local>>,
     last_heartbeat: Option<Instant>,
 }
 
@@ -87,6 +88,21 @@ fn payload_for(state: &AppState, status: Status, now: DateTime<Local>) -> Status
     }
 }
 
+fn clear_hb(dir: &std::path::Path) {
+    if let Err(e) = stats::clear_heartbeat(dir) {
+        eprintln!("heron: failed to clear heartbeat: {e}");
+    }
+}
+
+/// Coarse change key: at most one change per second while running.
+pub fn status_key(p: &StatusPayload) -> (Option<(DateTime<Local>, u64)>, String) {
+    let run = match &p.status {
+        Status::Running(r) => Some((r.started_at, r.elapsed.as_secs())),
+        Status::Idle => None,
+    };
+    (run, p.today.clone())
+}
+
 /// Append to stats; failures are logged, never fatal.
 fn record(stats: &mut Stats, session: &Session) {
     if let Err(e) = stats.append(session.clone()) {
@@ -101,38 +117,49 @@ pub fn step<C: ProcessControl>(
     now: DateTime<Local>,
     now_instant: Instant,
 ) -> StepOutput {
+    let mut heartbeat_due = false;
     let (ended, status) = {
         let mut session = state.session.lock().unwrap();
         let ended = session.tick(now);
         if let Some(s) = &ended {
             record(&mut state.stats.lock().unwrap(), s);
+            // Under the session lock so a fresh start's heartbeat survives.
+            clear_hb(&state.dir);
         }
-        (ended, session.status(now))
+        let status = session.status(now);
+        if let Status::Running(r) = &status {
+            heartbeat_due = ls
+                .last_heartbeat
+                .is_none_or(|t| now_instant.duration_since(t) >= HEARTBEAT_EVERY);
+            if heartbeat_due {
+                ls.last_heartbeat = Some(now_instant);
+                // Written under the lock so stop_session cannot interleave.
+                if let Err(e) = stats::write_heartbeat(&state.dir, r.started_at, r.mode, now) {
+                    eprintln!("heron: failed to write heartbeat: {e}");
+                }
+            }
+        } else {
+            ls.last_heartbeat = None;
+        }
+        (ended, status)
     };
     let running = match &status {
         Status::Running(r) => Some(r.clone()),
         Status::Idle => None,
     };
 
-    if running.is_none() && ls.was_running {
+    // New session (idle in between, or stop->start within one tick) => reset.
+    let since = running.as_ref().map(|r| r.started_at);
+    if ls.running_since.is_some() && ls.running_since != since {
         enforcer.reset();
     }
-    ls.was_running = running.is_some();
+    ls.running_since = since;
 
     let (mut closed, mut toasts) = (Vec::new(), Vec::new());
-    let mut heartbeat_due = false;
     if let Some(r) = &running {
         let blocked = state.settings.lock().unwrap().blocked.clone();
         closed = enforcer.sweep(&blocked, now_instant);
         toasts = closed.iter().map(|c| toast_text(&c.name, r)).collect();
-        heartbeat_due = ls
-            .last_heartbeat
-            .is_none_or(|t| now_instant.duration_since(t) >= HEARTBEAT_EVERY);
-        if heartbeat_due {
-            ls.last_heartbeat = Some(now_instant);
-        }
-    } else {
-        ls.last_heartbeat = None;
     }
 
     StepOutput {
@@ -151,32 +178,22 @@ pub fn start_now(state: &AppState, mode: Mode, now: DateTime<Local>) -> Result<(
         Mode::Stopwatch | Mode::Countdown { minutes: 25 | 50 } => {}
         Mode::Countdown { minutes } => return Err(format!("unsupported countdown: {minutes} min")),
     }
-    state
-        .session
-        .lock()
-        .unwrap()
-        .start(mode, now)
-        .map_err(|e| e.to_string())?;
+    let mut session = state.session.lock().unwrap();
+    session.start(mode, now).map_err(|e| e.to_string())?;
     if let Err(e) = stats::write_heartbeat(&state.dir, now, mode, now) {
         eprintln!("heron: failed to write heartbeat: {e}");
     }
     Ok(())
 }
 
-/// Stop, record and clear the heartbeat. `None` when idle.
+/// Stop, record and clear the heartbeat. `None` when idle. If a long gap
+/// (sleep) means the session already ended, that ending is recorded instead.
 pub fn stop_now(state: &AppState, now: DateTime<Local>) -> Option<Session> {
-    let ended = {
-        let mut session = state.session.lock().unwrap();
-        let ended = session.stop(now);
-        if let Some(s) = &ended {
-            record(&mut state.stats.lock().unwrap(), s);
-        }
-        ended
-    };
-    if ended.is_some() {
-        if let Err(e) = stats::clear_heartbeat(&state.dir) {
-            eprintln!("heron: failed to clear heartbeat: {e}");
-        }
+    let mut session = state.session.lock().unwrap();
+    let ended = session.tick(now).or_else(|| session.stop(now));
+    if let Some(s) = &ended {
+        record(&mut state.stats.lock().unwrap(), s);
+        clear_hb(&state.dir);
     }
     ended
 }
@@ -199,23 +216,13 @@ pub fn spawn_loop(app: AppHandle) {
     std::thread::spawn(move || {
         let mut enforcer = Enforcer::new(platform_control());
         let mut ls = LoopState::default();
-        let mut last_emitted: Option<StatusPayload> = None;
+        let mut last_key = None;
         loop {
             std::thread::sleep(TICK);
             let state = app.state::<AppState>();
             let out = step(&state, &mut enforcer, &mut ls, Local::now(), Instant::now());
 
-            if out.heartbeat_due {
-                if let Status::Running(r) = &out.payload.status {
-                    if let Err(e) =
-                        stats::write_heartbeat(&state.dir, r.started_at, r.mode, Local::now())
-                    {
-                        eprintln!("heron: failed to write heartbeat: {e}");
-                    }
-                }
-            }
             if let Some(session) = &out.ended {
-                let _ = stats::clear_heartbeat(&state.dir);
                 let _ = app.emit("session-ended", session);
                 crate::tray::set_running(&app, false);
                 if session.end_reason == EndReason::Completed {
@@ -237,9 +244,10 @@ pub fn spawn_loop(app: AppHandle) {
                 .get_webview_window("panel")
                 .and_then(|w| w.is_visible().ok())
                 .unwrap_or(false);
-            if panel_visible || last_emitted.as_ref() != Some(&out.payload) {
+            let key = status_key(&out.payload);
+            if panel_visible || last_key.as_ref() != Some(&key) {
                 let _ = app.emit("status", &out.payload);
-                last_emitted = Some(out.payload);
+                last_key = Some(key);
             }
         }
     });
@@ -428,5 +436,85 @@ mod tests {
         let stats = state.stats.lock().unwrap();
         assert_eq!(stats.sessions().len(), 1);
         assert_eq!(stats.sessions()[0].end_reason, EndReason::Interrupted);
+    }
+
+    #[test]
+    fn no_heartbeat_left_after_stop_even_if_step_was_due() {
+        let (tmp, state, _fake, mut e, mut ls) = fixture();
+        let i0 = Instant::now();
+        start_now(&state, Mode::Stopwatch, t0()).unwrap();
+        let out = step(&state, &mut e, &mut ls, t0(), i0);
+        assert!(out.heartbeat_due);
+        stop_now(&state, t0() + CD::seconds(1)).unwrap();
+        assert!(!tmp.path().join("heartbeat.json").exists());
+        step(
+            &state,
+            &mut e,
+            &mut ls,
+            t0() + CD::seconds(2),
+            i0 + Duration::from_secs(40),
+        );
+        assert!(!tmp.path().join("heartbeat.json").exists());
+    }
+
+    #[test]
+    fn natural_end_keeps_fresh_start_heartbeat() {
+        let (tmp, state, _fake, mut e, mut ls) = fixture();
+        let i0 = Instant::now();
+        start_now(&state, Mode::Countdown { minutes: 25 }, t0()).unwrap();
+        step(
+            &state,
+            &mut e,
+            &mut ls,
+            t0() + CD::minutes(25) + CD::seconds(1),
+            i0,
+        );
+        assert!(!tmp.path().join("heartbeat.json").exists());
+        start_now(&state, Mode::Stopwatch, t0() + CD::minutes(26)).unwrap();
+        step(
+            &state,
+            &mut e,
+            &mut ls,
+            t0() + CD::minutes(26),
+            i0 + Duration::from_millis(300),
+        );
+        assert!(tmp.path().join("heartbeat.json").exists());
+    }
+
+    #[test]
+    fn status_key_changes_once_per_second() {
+        let (_tmp, state, ..) = fixture();
+        start_now(&state, Mode::Stopwatch, t0()).unwrap();
+        let k = |ms| status_key(&payload_now(&state, t0() + CD::milliseconds(ms)));
+        assert_eq!(k(1000), k(1600));
+        assert_ne!(k(1600), k(2100));
+    }
+
+    #[test]
+    fn stop_then_start_within_one_tick_resets_enforcer() {
+        let (_tmp, state, fake, mut e, mut ls) = fixture();
+        let i0 = Instant::now();
+        fake.set(&[(1, "com.x.app")]);
+        start_now(&state, Mode::Stopwatch, t0()).unwrap();
+        step(&state, &mut e, &mut ls, t0(), i0);
+        stop_now(&state, t0() + CD::seconds(1)).unwrap();
+        start_now(&state, Mode::Stopwatch, t0() + CD::seconds(1)).unwrap();
+        step(
+            &state,
+            &mut e,
+            &mut ls,
+            t0() + CD::seconds(1),
+            i0 + Duration::from_millis(300),
+        );
+        assert_eq!(fake.calls(), vec!["quit:1", "quit:1"]);
+    }
+
+    #[test]
+    fn stop_after_long_gap_records_interrupted_not_the_sleep() {
+        let (_tmp, state, ..) = fixture();
+        start_now(&state, Mode::Stopwatch, t0()).unwrap();
+        let s = stop_now(&state, t0() + CD::hours(8)).unwrap();
+        assert_eq!(s.end_reason, EndReason::Interrupted);
+        assert_eq!(s.ended_at, t0());
     }
 }
