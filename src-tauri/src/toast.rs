@@ -23,6 +23,16 @@ pub fn show(app: &AppHandle, text: String, sound: bool) {
         eprintln!("heron: toast window missing: {text}");
         return;
     };
+    // The panel and toast share the tray anchor. Panel already shows the focus
+    // state, so skip plain toasts; a sound toast (session complete) replaces it.
+    if let Some(panel) = app.get_webview_window("panel") {
+        if panel.is_visible().unwrap_or(false) {
+            if !sound {
+                return;
+            }
+            let _ = panel.hide();
+        }
+    }
     let win = window.as_ref().window();
     // The positioner has no tray position until the tray was clicked once.
     if win.move_window(TOAST_POSITION).is_err() {
