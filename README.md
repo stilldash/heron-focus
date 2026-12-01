@@ -33,8 +33,9 @@ extension. See [docs/design.md](docs/design.md) for the full design.
 
 ## Install
 
-Download the latest build from the
-[Releases](https://github.com/stilldash/heron-focus/releases) page.
+Every commit to `main` publishes a new build. Get the newest one from the website,
+[heron.stilldash.com](https://heron.stilldash.com), or straight from the
+[latest release](https://github.com/stilldash/heron-focus/releases/latest).
 
 - **macOS:** universal DMG (Apple Silicon and Intel). Release builds are signed and
   notarized once Apple signing is configured; until then, try to open the app once,
