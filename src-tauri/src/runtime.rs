@@ -171,13 +171,20 @@ pub fn step<C: ProcessControl>(
     }
 }
 
+/// Stopwatch, or countdown of 25/50 minutes; a 1-minute countdown is a
+/// debug-build preset only (`allow_debug`).
+fn validate_mode(mode: Mode, allow_debug: bool) -> Result<(), String> {
+    match mode {
+        Mode::Stopwatch | Mode::Countdown { minutes: 25 | 50 } => Ok(()),
+        Mode::Countdown { minutes: 1 } if allow_debug => Ok(()),
+        Mode::Countdown { minutes } => Err(format!("unsupported countdown: {minutes} min")),
+    }
+}
+
 /// Validated start: stopwatch, or countdown of 25/50 minutes. Writes the
 /// heartbeat immediately.
 pub fn start_now(state: &AppState, mode: Mode, now: DateTime<Local>) -> Result<(), String> {
-    match mode {
-        Mode::Stopwatch | Mode::Countdown { minutes: 25 | 50 } => {}
-        Mode::Countdown { minutes } => return Err(format!("unsupported countdown: {minutes} min")),
-    }
+    validate_mode(mode, cfg!(debug_assertions))?;
     let mut session = state.session.lock().unwrap();
     session.start(mode, now).map_err(|e| e.to_string())?;
     if let Err(e) = stats::write_heartbeat(&state.dir, now, mode, now) {
@@ -231,7 +238,7 @@ pub fn spawn_loop(app: AppHandle) {
                         .unwrap_or_default();
                     crate::toast::show(
                         &app,
-                        format!("Focus complete · {}", minutes_label(len)),
+                        format!("Session complete · {}", minutes_label(len)),
                         true,
                     );
                 }
@@ -516,5 +523,14 @@ mod tests {
         let s = stop_now(&state, t0() + CD::hours(8)).unwrap();
         assert_eq!(s.end_reason, EndReason::Interrupted);
         assert_eq!(s.ended_at, t0());
+    }
+
+    #[test]
+    fn one_minute_countdown_is_debug_only() {
+        let one = Mode::Countdown { minutes: 1 };
+        assert!(validate_mode(one, true).is_ok());
+        assert!(validate_mode(one, false).is_err());
+        assert!(validate_mode(Mode::Countdown { minutes: 25 }, false).is_ok());
+        assert!(validate_mode(Mode::Countdown { minutes: 30 }, true).is_err());
     }
 }

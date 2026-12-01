@@ -53,6 +53,9 @@ function render() {
   } else {
     const presets = document.createElement("div");
     presets.className = "presets";
+    if (import.meta.env.DEV) {
+      presets.append(button("1 min", "", () => run(startSession({ kind: "countdown", minutes: 1 }))));
+    }
     presets.append(
       button("25 min", "", () => run(startSession({ kind: "countdown", minutes: 25 }))),
       button("50 min", "", () => run(startSession({ kind: "countdown", minutes: 50 }))),
