@@ -8,8 +8,7 @@ so a little coordination up front saves everyone time.
 - **Bugs:** open an issue with the bug template. Include your OS and version, the
   Heron Focus version, and the steps to reproduce.
 - **Features:** open an issue (or a Discussion) *before* writing code. Heron Focus
-  intentionally does not block websites, has no strict/lock-in mode, and has no
-  accounts or cloud sync. Proposals in those directions will likely be declined.
+  intentionally has no strict/lock-in mode and no accounts or cloud sync. Proposals in those directions will likely be declined.
 - **Small fixes** (typos, docs, obvious one-liners): just open a pull request.
 
 ## Development setup

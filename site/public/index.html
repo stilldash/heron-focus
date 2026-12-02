@@ -3,157 +3,171 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Heron Focus — a focus timer that closes distracting apps</title>
-  <meta name="description" content="Heron Focus is a free, open-source tray app for focused work. A stopwatch counts your focus time up, and the apps you picked are closed politely while you work. macOS, Windows and Linux. No account, no network.">
+  <title>Heron Focus: a quiet focus timer that closes distracting apps</title>
+  <meta name="description" content="Heron Focus is a free, open-source tray app for focused work. A stopwatch counts your focus time up; the apps and sites you picked stay closed while it runs, and on macOS Do Not Disturb turns on. macOS, Windows and Linux. No account, no cloud.">
   <meta name="color-scheme" content="light dark">
-  <meta name="theme-color" content="#F1EFE8" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#1F1F1D" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f4f5f5" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0f1011" media="(prefers-color-scheme: dark)">
   <link rel="canonical" href="https://heron.stilldash.com/">
 
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Heron Focus">
   <meta property="og:url" content="https://heron.stilldash.com/">
-  <meta property="og:title" content="Heron Focus — a focus timer that closes distracting apps">
-  <meta property="og:description" content="Free, open-source tray app. Count your focus time up; the apps you picked close politely while you work. macOS, Windows, Linux.">
+  <meta property="og:title" content="Heron Focus: a quiet focus timer that closes distracting apps">
+  <meta property="og:description" content="Free, open-source tray app. Count your focus time up; the apps and sites you picked stay closed while you work. macOS, Windows, Linux.">
   <meta property="og:image" content="https://heron.stilldash.com/img/og.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="Heron Focus app icon, a heron standing on one leg, next to the line: a focus timer that closes the apps you don't want open.">
+  <meta property="og:image:alt" content="The Heron Focus icon, a heron standing on one leg, beside rings of ink on still water and the line: a quiet focus timer.">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Heron Focus — a focus timer that closes distracting apps">
-  <meta name="twitter:description" content="Free, open-source tray app. Count your focus time up; the apps you picked close politely while you work.">
+  <meta name="twitter:title" content="Heron Focus: a quiet focus timer that closes distracting apps">
+  <meta name="twitter:description" content="Free, open-source tray app. Count your focus time up; the apps and sites you picked stay closed while you work.">
   <meta name="twitter:image" content="https://heron.stilldash.com/img/og.png">
 
   <link rel="icon" href="img/favicon.svg" type="image/svg+xml">
   <link rel="icon" href="img/favicon-32.png" type="image/png" sizes="32x32">
   <link rel="apple-touch-icon" href="img/apple-touch-icon.png">
+  <link rel="preload" href="fonts/alegreya-sans-400-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="styles.css">
   <script src="app.js" defer></script>
+  <script src="ink.js" defer></script>
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
-  <nav class="topbar wrap" aria-label="Project">
-    <a class="gh" href="https://github.com/stilldash/heron-focus">
-      <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
-      <span>Source on GitHub</span>
-    </a>
-  </nav>
 
   <main id="main">
-    <header class="hero wrap">
-      <img class="hero-icon" src="img/icon-256.png" srcset="img/icon-256.png 1x, img/icon-512.png 2x" width="128" height="128" alt="">
-      <h1>Heron Focus</h1>
-      <p class="lede">A quiet focus timer for your menu bar or tray. While it runs, the apps you picked are closed — politely.</p>
-
-      <div class="download" id="download">
-        <a class="btn" id="dl-primary" href="https://github.com/stilldash/heron-focus/releases/latest">
-          <svg class="btn-ico" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v10m0 0-4-4m4 4 4-4M4 16h12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          <span id="dl-label">Download Heron Focus</span>
-        </a>
-        <p class="dl-meta" id="dl-meta">Free · MIT licensed · macOS, Windows and Linux</p>
-        <p class="dl-others" id="dl-others">
-          <a href="https://github.com/stilldash/heron-focus/releases/latest" data-os="mac">macOS</a>
-          <a href="https://github.com/stilldash/heron-focus/releases/latest" data-os="windows">Windows</a>
-          <a href="https://github.com/stilldash/heron-focus/releases/latest" data-os="linux">Linux</a>
-          <a href="https://github.com/stilldash/heron-focus/releases">All releases</a>
-        </p>
-        <p class="dl-note" id="dl-note" hidden></p>
-      </div>
-    </header>
-
-    <section class="shot wrap" aria-label="Screenshot">
-      <figure class="stage">
-        <div class="menubar" aria-hidden="true">
-          <span class="mb-dot"></span><span class="mb-dot"></span><span class="mb-dot"></span>
-          <span class="mb-spacer"></span>
-          <img class="mb-tray" src="img/favicon.svg" width="18" height="18" alt="">
-          <span class="mb-clock">9:41</span>
+    <div class="first">
+      <header class="margin">
+        <div class="mark">
+          <img src="img/icon-256.png" srcset="img/icon-256.png 1x, img/icon-512.png 2x" width="72" height="72" alt="">
+          <h1>Heron Focus</h1>
         </div>
-        <picture><source srcset="img/panel-dark.png" media="(prefers-color-scheme: dark)"><img class="shot-panel" src="img/panel.png" width="280" height="268" alt="The Heron Focus panel: a Start button, 25 and 50 minute countdowns, this week's focus as seven bars, and today's total with a goal ring."></picture>
-        <picture><source srcset="img/toast-dark.png" media="(prefers-color-scheme: dark)"><img class="shot-toast" src="img/toast.png" width="319" height="36" alt="A small note: Telegram closed — you're in focus · 23 min in."></picture>
-        <figcaption>Click the heron in your menu bar or tray. Press Start. That's the whole setup.</figcaption>
+        <p class="line">A quiet focus timer in your menu bar or tray. While it runs, the apps you picked are closed as you open them and the sites you picked don't load. Stop whenever you like.</p>
+
+        <div class="download" id="download">
+          <a class="btn" id="dl-primary" href="https://github.com/stilldash/heron-focus/releases/latest">
+            <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M10 3v10m0 0-4-4m4 4 4-4M4 16h12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span id="dl-label">Download Heron Focus</span>
+          </a>
+          <p class="dl-meta" id="dl-meta">Free · MIT licensed · macOS, Windows and Linux</p>
+          <p class="dl-others" id="dl-others">
+            <a href="https://github.com/stilldash/heron-focus/releases/latest" data-os="mac">macOS</a>
+            <a href="https://github.com/stilldash/heron-focus/releases/latest" data-os="windows">Windows</a>
+            <a href="https://github.com/stilldash/heron-focus/releases/latest" data-os="linux">Linux</a>
+            <a href="https://github.com/stilldash/heron-focus">Source</a>
+          </p>
+          <p class="dl-note" id="dl-note" hidden></p>
+        </div>
+      </header>
+
+      <figure class="basin" aria-hidden="true">
+        <canvas id="basin"></canvas>
+        <figcaption><span class="fine-pointer">Move the pointer to stir.</span><span class="coarse-pointer">Drag to stir.</span> Stop, and it settles.</figcaption>
       </figure>
+    </div>
+
+    <section class="row" aria-labelledby="s-session">
+      <h2 id="s-session">One session</h2>
+      <div class="body">
+        <p>Click the heron, press <b>Start</b>, and a stopwatch counts up from zero. Open Telegram out of habit and it closes again, with a short note: you're in focus, 23 min in.</p>
+        <video class="demo" autoplay muted loop playsinline preload="metadata" width="1440" height="900"
+               poster="img/demo-light-poster.jpg" data-light="img/demo-light" data-dark="img/demo-dark"
+               aria-label="Screen recording: the heron in the menu bar is clicked and Start pressed. Telegram closes and Do Not Disturb turns on. Later Telegram is opened again and closes with a note: you're in focus, 23 min in. Then the statistics window shows the week.">
+          <source src="img/demo-light.mp4" type="video/mp4">
+        </video>
+      </div>
     </section>
 
-    <section class="how wrap" aria-labelledby="how-title">
-      <h2 id="how-title">How it works</h2>
-      <ol class="steps">
-        <li>
-          <span class="step-n" aria-hidden="true">1</span>
-          <h3>Pick your distractions</h3>
-          <p>Choose the apps that pull you away — chat, mail, a game. Once. They stay on the list.</p>
-        </li>
-        <li>
-          <span class="step-n" aria-hidden="true">2</span>
-          <h3>Press Start</h3>
-          <p>A stopwatch counts your focus time up from zero. Prefer a fixed block? Pick 25, 50, or your own length.</p>
-        </li>
-        <li>
-          <span class="step-n" aria-hidden="true">3</span>
-          <h3>Stay with one thing</h3>
-          <p>Open a listed app and it closes right away, with a short note: <q>Calculator closed — you're in focus · 12 min in</q>. Stop whenever you like.</p>
-        </li>
-      </ol>
+    <section class="row" aria-labelledby="s-during">
+      <h2 id="s-during">While it runs</h2>
+      <div class="body">
+        <dl class="facts">
+          <dt>Apps</dt>
+          <dd>Pick the apps that pull you away. Launch one and it's asked to quit, the way you'd quit it yourself; never force-killed. On macOS and Windows an app that wants to save stays open and is hidden instead. On Windows, apps that minimize to the tray keep running in the background.</dd>
+          <dt>Sites</dt>
+          <dd>Add <code>youtube.com</code> and it stops loading in every browser until the session ends. Your computer asks for an administrator password once, at the start. Tabs already open stay open, and other subdomains such as <code>music.youtube.com</code> need their own entry.</dd>
+          <dt>Notifications</dt>
+          <dd>On macOS, Do Not Disturb turns on for the session and off after it. A Focus you set yourself is left alone. Optional; one click to set up.</dd>
+          <dt>Stopping</dt>
+          <dd>One click, or <kbd>⌥⌘F</kbd> (<kbd>Ctrl+Alt+F</kbd> on Windows and Linux) from anywhere. No strict mode, no lock-in.</dd>
+        </dl>
+        <picture class="toast">
+          <source srcset="img/shot-toast-dark.webp" media="(prefers-color-scheme: dark)">
+          <img src="img/shot-toast-light.webp" width="318" height="35" loading="lazy" alt="The note Heron shows: Telegram closed, you're in focus, 23 min in.">
+        </picture>
+      </div>
     </section>
 
-    <section class="features wrap" aria-labelledby="feat-title">
-      <h2 id="feat-title">Small on purpose</h2>
-      <ul class="feat">
-        <li>
-          <h3>Stopwatch by default</h3>
-          <p>No target to hit, no guilt when you stop. Want a fixed block? Two countdowns, 25 and 50 minutes, or set your own.</p>
-        </li>
-        <li>
-          <h3>Polite closing</h3>
-          <p>Apps are asked to quit the way you would quit them. Never force-killed. If an app asks to save, it stays open and is hidden instead, so unsaved work is safe.</p>
-        </li>
-        <li>
-          <h3>One click to stop</h3>
-          <p>Or one shortcut: ⌥⌘F (Ctrl+Alt+F on Windows and Linux) starts and stops a session from anywhere. No strict mode, no lock-in. It's a nudge, not a cage.</p>
-        </li>
-        <li>
-          <h3>No account, no network</h3>
-          <p>No sign-up, no cloud, no telemetry. Your sessions stay in a small file on your computer. Free, MIT licensed, every line on GitHub.</p>
-        </li>
-        <li>
-          <h3>macOS, Windows, Linux</h3>
-          <p>One tiny app from one codebase. No admin rights, no system or browser extension.</p>
-        </li>
-        <li>
-          <h3>Your week at a glance</h3>
-          <p>Seven quiet bars for the last seven days, and a daily goal ring next to today's total. Set the goal, or turn it off.</p>
-        </li>
-      </ul>
-      <p class="fine">On Linux, apps are asked to quit with <code>SIGTERM</code>; most save or prompt, a few may not. See the <a href="https://github.com/stilldash/heron-focus#known-limitations-in-v1">known limitations</a>.</p>
+    <section class="row" aria-labelledby="s-after">
+      <h2 id="s-after">Afterwards</h2>
+      <div class="body">
+        <p>The panel shows today against a daily goal and seven small bars for the week. The statistics window goes further: each day's sessions on a timeline, your busiest days, and the hours you focus best.</p>
+        <div class="pair">
+          <picture>
+            <source srcset="img/shot-panel-dark.webp" media="(prefers-color-scheme: dark)">
+            <img src="img/shot-panel-light.webp" width="280" height="300" loading="lazy" alt="The Heron panel: a Start button, 25 and 50 minute countdowns, this week as seven bars, and today's total with a goal ring.">
+          </picture>
+          <picture>
+            <source srcset="img/shot-stats-dark.webp" media="(prefers-color-scheme: dark)">
+            <img src="img/shot-stats-light.webp" width="560" height="640" loading="lazy" alt="Statistics: the week against a 3-hour goal, Wednesday's three sessions on a timeline, busiest days and a heatmap of the best hours.">
+          </picture>
+        </div>
+      </div>
     </section>
 
-    <section class="install wrap" aria-labelledby="install-title">
-      <h2 id="install-title">First launch, honestly</h2>
-      <dl class="notes">
-        <div>
+    <section class="row" aria-labelledby="s-not">
+      <h2 id="s-not">What it won't do</h2>
+      <div class="body">
+        <p>Heron is a nudge, not a cage. It puts the distraction one step further away and shows how long you've stayed with one thing. It never locks you in, never asks for an account, and never sends anything anywhere: your sessions live in a small file on your computer. Every line is on <a href="https://github.com/stilldash/heron-focus">GitHub</a>, MIT licensed.</p>
+      </div>
+    </section>
+
+    <section class="row" aria-labelledby="s-first">
+      <h2 id="s-first">First launch</h2>
+      <div class="body">
+        <p>Heron is an early preview: every change ships as a new build. If something breaks, <a href="https://github.com/stilldash/heron-focus/issues/new/choose">tell us</a>.</p>
+        <dl class="facts">
           <dt>macOS</dt>
-          <dd>Not notarized yet. Open the app once, then go to System Settings → Privacy &amp; Security and click <strong>Open Anyway</strong>.</dd>
-        </div>
-        <div>
+          <dd>Not notarized yet. Open the app once, then go to System Settings, Privacy &amp; Security, and click <b>Open Anyway</b>.</dd>
           <dt>Windows</dt>
-          <dd>The installer isn't code-signed yet, so SmartScreen may warn you. Click <strong>More info</strong>, then <strong>Run anyway</strong>.</dd>
-        </div>
-        <div>
+          <dd>The installer isn't code-signed yet, so SmartScreen may warn you. Click <b>More info</b>, then <b>Run anyway</b>.</dd>
           <dt>Linux</dt>
-          <dd>AppImage or <code>.deb</code>. Make the AppImage executable and run it.</dd>
-        </div>
-      </dl>
-      <p class="again"><a class="btn btn-quiet" href="#download">Back to download</a></p>
+          <dd>AppImage or <code>.deb</code>. Tray clicks aren't delivered on some desktops; use <b>Open Heron</b> in the tray menu. Apps from Flatpak can't be closed yet. The rest is in the <a href="https://github.com/stilldash/heron-focus#known-limitations">known limitations</a>.</dd>
+        </dl>
+        <p><a href="#download">Back to download</a></p>
+      </div>
     </section>
   </main>
 
-  <footer class="foot wrap">
-    <p>Built by <a href="https://stilldash.com">Still Dash</a>.</p>
-    <p class="foot-links">
-      <a href="https://github.com/stilldash/heron-focus">Source on GitHub</a>
-      <a href="https://github.com/stilldash/heron-focus/issues/new">Give feedback</a>
+  <footer class="row foot">
+    <p>Made by <a href="https://stilldash.com">Still Dash</a>.</p>
+    <p class="body links">
+      <a href="https://github.com/stilldash/heron-focus">Source</a>
+      <a href="https://github.com/stilldash/heron-focus/issues/new/choose">Feedback</a>
+      <a href="https://github.com/stilldash/heron-focus/blob/main/CHANGELOG.md">Changes</a>
       <a href="https://github.com/stilldash/heron-focus/blob/main/LICENSE">MIT License</a>
     </p>
   </footer>
+
+  <script>
+    // The demo video follows the colour scheme.
+    (function () {
+      var v = document.querySelector("video.demo");
+      if (!v) return;
+      var q = window.matchMedia("(prefers-color-scheme: dark)");
+      var reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
+      if (reduce.matches) { v.removeAttribute("autoplay"); v.controls = true; }
+      function set() {
+        var b = q.matches ? v.dataset.dark : v.dataset.light;
+        if (v.getAttribute("poster") === b + "-poster.jpg") return;
+        v.poster = b + "-poster.jpg";
+        v.querySelector("source").src = b + ".mp4";
+        v.load();
+        if (!reduce.matches) v.play().catch(function () {});
+      }
+      set();
+      q.addEventListener("change", set);
+    })();
+  </script>
 </body>
 </html>

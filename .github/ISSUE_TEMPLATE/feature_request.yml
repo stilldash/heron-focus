@@ -5,8 +5,8 @@ body:
   - type: markdown
     attributes:
       value: |
-        Heron Focus keeps a narrow scope on purpose: it blocks apps (not websites),
-        has no strict/lock-in mode, and has no accounts or cloud sync.
+        Heron Focus keeps a narrow scope on purpose: it closes apps and blocks sites during a
+        session, has no strict/lock-in mode, and has no accounts or cloud sync.
         Please check that your idea fits before opening.
   - type: textarea
     id: problem
