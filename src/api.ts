@@ -14,9 +14,11 @@ export type Status =
     };
 
 export interface DayTotal {
+  /** Local calendar day, "YYYY-MM-DD". */
+  date: string;
   /** One-letter weekday, e.g. "M". */
   initial: string;
-  /** Tooltip, e.g. "Mon 30 Nov · 1 h 20 min". */
+  /** Accessible label (aria-label), e.g. "Mon 30 Nov · 1 h 20 min". */
   label: string;
   secs: number;
 }
@@ -36,6 +38,55 @@ export const getStatus = () => invoke<StatusPayload>("get_status");
 export const startSession = (mode: Mode) => invoke<void>("start_session", { mode });
 export const stopSession = () => invoke<void>("stop_session");
 export const openSettings = () => invoke<void>("open_settings");
+
+/* ---------- Statistics window (mirrors `stats::StatsView` in Rust) ---------- */
+
+export type Span = "day" | "week";
+
+export interface DayStat {
+  /** "YYYY-MM-DD". */
+  date: string;
+  secs: number;
+}
+
+/** Focus interval as offsets from that day's local midnight, clipped to the day. */
+export interface Interval {
+  fromSecs: number;
+  toSecs: number;
+}
+
+/** Last 28 days. Index 0 is Monday. */
+export interface Patterns {
+  weekdayAvgSecs: number[];
+  /** [weekday][hour] */
+  hourSecs: number[][];
+  /** Start of the best 2-hour window; null when there is no focus at all. */
+  bestStartHour: number | null;
+}
+
+export interface StatsView {
+  today: string;
+  span: Span;
+  /** The day itself, or the Monday of the week. */
+  start: string;
+  days: DayStat[];
+  totalSecs: number;
+  /** Week only; for the current week, cut at the same weekday and time. */
+  prevTotalSecs: number | null;
+  /** Week only. */
+  averageSecs: number | null;
+  goalMinutes: number;
+  goalMetDays: number;
+  /** Day only. */
+  sessions: Interval[];
+  /** null until the first session is a week old. */
+  patterns: Patterns | null;
+}
+
+export const getStats = (anchor: string, span: Span) =>
+  invoke<StatsView>("get_stats", { anchor, span });
+export const openStats = (date?: string) => invoke<void>("open_stats", { date: date ?? null });
+export const closeStats = () => invoke<void>("close_stats");
 
 export interface BlockedApp {
   id: string;

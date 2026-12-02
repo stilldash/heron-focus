@@ -4,7 +4,7 @@ use std::io::{self, Result};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use chrono::{DateTime, Days, Local, NaiveDate, TimeZone};
+use chrono::{DateTime, Datelike, Days, Local, NaiveDate, TimeZone};
 use serde::{Deserialize, Serialize};
 
 use crate::session::{EndReason, Mode, Running, Session};
@@ -25,6 +25,60 @@ pub struct Stats {
     dir: PathBuf,
     sessions: Vec<Session>,
 }
+
+/// A closed time range `(start, end)`.
+type Range = (DateTime<Local>, DateTime<Local>);
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Span {
+    Day,
+    Week,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DayStat {
+    pub date: NaiveDate,
+    pub secs: u64,
+}
+
+/// Focus interval as offsets from that day's local midnight, clipped to the day.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Interval {
+    pub from_secs: u32,
+    pub to_secs: u32,
+}
+
+/// Index 0 is Monday. `best_start_hour` is `None` when there is no focus at all.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Patterns {
+    pub weekday_avg_secs: [u64; 7],
+    pub hour_secs: [[u64; 24]; 7],
+    pub best_start_hour: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StatsView {
+    pub today: NaiveDate,
+    pub span: Span,
+    pub start: NaiveDate,
+    pub days: Vec<DayStat>,
+    pub total_secs: u64,
+    pub prev_total_secs: Option<u64>,
+    pub average_secs: Option<u64>,
+    pub goal_minutes: u32,
+    pub goal_met_days: u32,
+    pub sessions: Vec<Interval>,
+    pub patterns: Option<Patterns>,
+}
+
+/// Days in the patterns window, and the minimum history before it is shown.
+const PATTERN_DAYS: u64 = 28;
+const PATTERN_MIN_HISTORY_DAYS: u64 = 7;
 
 pub(crate) fn to_io<E: std::error::Error + Send + Sync + 'static>(e: E) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, e)
@@ -119,17 +173,240 @@ impl Stats {
         now: DateTime<Local>,
         running: Option<&Running>,
     ) -> Duration {
-        let overlap = |start: DateTime<Local>, end: DateTime<Local>| {
-            let (s, e) = (start.max(from), end.min(to));
-            (e - s).to_std().unwrap_or(Duration::ZERO)
-        };
-        let done: Duration = self
-            .sessions
-            .iter()
-            .map(|s| overlap(s.started_at, s.ended_at))
-            .sum();
-        done + running.map_or(Duration::ZERO, |r| overlap(r.started_at, now))
+        self.spans(now, running).map(|r| overlap(r, from, to)).sum()
     }
+
+    /// Finished sessions, plus the running one counted up to `now`.
+    fn spans(
+        &self,
+        now: DateTime<Local>,
+        running: Option<&Running>,
+    ) -> impl Iterator<Item = Range> + '_ {
+        let run = running.map(|r| (r.started_at, now));
+        self.sessions
+            .iter()
+            .map(|s| (s.started_at, s.ended_at))
+            .chain(run)
+    }
+
+    /// Aggregates for the Statistics window. A future `anchor` is clamped to
+    /// today; a Week anchor is moved to its Monday.
+    pub fn view(
+        &self,
+        anchor: NaiveDate,
+        span: Span,
+        now: DateTime<Local>,
+        running: Option<&Running>,
+        goal_minutes: u32,
+    ) -> StatsView {
+        let today = now.date_naive();
+        let anchor = anchor.min(today);
+        let start = match span {
+            Span::Day => anchor,
+            Span::Week => {
+                let back = Days::new(u64::from(anchor.weekday().num_days_from_monday()));
+                anchor.checked_sub_days(back).unwrap_or(anchor)
+            }
+        };
+        let count = match span {
+            Span::Day => 1,
+            Span::Week => 7,
+        };
+        let days: Vec<DayStat> = (0..count)
+            .map(|i| {
+                let date = start.checked_add_days(Days::new(i)).unwrap_or(start);
+                let secs = day_bounds(date, now).map_or(0, |(from, to)| {
+                    self.focus_between(from, to, now, running).as_secs()
+                });
+                DayStat { date, secs }
+            })
+            .collect();
+        let total_secs = days.iter().map(|d| d.secs).sum();
+        let goal_secs = u64::from(goal_minutes) * 60;
+        let goal_met_days = if goal_secs == 0 {
+            0
+        } else {
+            days.iter().filter(|d| d.secs >= goal_secs).count() as u32
+        };
+
+        let is_week = span == Span::Week;
+        let is_current_week = is_week && start.checked_add_days(Days::new(6)) >= Some(today);
+        let average_secs = is_week.then(|| {
+            let elapsed = if is_current_week {
+                ((today - start).num_days() + 1) as u64
+            } else {
+                7
+            };
+            total_secs / elapsed
+        });
+        let prev_total_secs =
+            is_week.then(|| self.prev_week_total(start, is_current_week, now, running));
+
+        let sessions = if span == Span::Day {
+            self.day_intervals(start, now, running)
+        } else {
+            Vec::new()
+        };
+
+        let has_history = self
+            .spans(now, running)
+            .map(|(s, _)| s.date_naive())
+            .min()
+            .zip(today.checked_sub_days(Days::new(PATTERN_MIN_HISTORY_DAYS)))
+            .is_some_and(|(first, limit)| first <= limit);
+        let patterns = has_history.then(|| self.patterns_window(today, now, running));
+
+        StatsView {
+            today,
+            span,
+            start,
+            days,
+            total_secs,
+            prev_total_secs,
+            average_secs,
+            goal_minutes,
+            goal_met_days,
+            sessions,
+            patterns,
+        }
+    }
+
+    /// Total of the week before `start`. For the current week it is cut at the
+    /// same weekday and time of day as `now`; otherwise it is the full week.
+    fn prev_week_total(
+        &self,
+        start: NaiveDate,
+        is_current_week: bool,
+        now: DateTime<Local>,
+        running: Option<&Running>,
+    ) -> u64 {
+        let range = || {
+            let from = local_midnight(start.checked_sub_days(Days::new(7))?)?;
+            let this_start = local_midnight(start)?;
+            let to = if is_current_week {
+                let shifted = now.naive_local().checked_sub_days(Days::new(7))?;
+                let cut = Local
+                    .from_local_datetime(&shifted)
+                    .earliest()
+                    .unwrap_or(now - chrono::Duration::days(7));
+                cut.min(this_start)
+            } else {
+                this_start
+            };
+            Some((from, to))
+        };
+        range().map_or(0, |(from, to)| {
+            self.focus_between(from, to, now, running).as_secs()
+        })
+    }
+
+    /// Focus intervals of one local day, clipped to it, ordered by start.
+    fn day_intervals(
+        &self,
+        day: NaiveDate,
+        now: DateTime<Local>,
+        running: Option<&Running>,
+    ) -> Vec<Interval> {
+        let Some((from, to)) = day_bounds(day, now) else {
+            return Vec::new();
+        };
+        let secs = |t: DateTime<Local>| (t - from).num_seconds().max(0) as u32;
+        let mut out: Vec<Interval> = self
+            .spans(now, running)
+            .map(|(s, e)| (s.max(from), e.min(to)))
+            .filter(|(s, e)| e > s)
+            .map(|(s, e)| Interval {
+                from_secs: secs(s),
+                to_secs: secs(e),
+            })
+            .collect();
+        out.sort_by_key(|i| (i.from_secs, i.to_secs));
+        out
+    }
+
+    /// Weekday averages and the weekday x hour matrix over the 28 local days
+    /// ending today (no history gate).
+    fn patterns_window(
+        &self,
+        today: NaiveDate,
+        now: DateTime<Local>,
+        running: Option<&Running>,
+    ) -> Patterns {
+        let mut hour_secs = [[0u64; 24]; 7];
+        let first = today
+            .checked_sub_days(Days::new(PATTERN_DAYS - 1))
+            .unwrap_or(today);
+        if let Some(window_start) = local_midnight(first) {
+            for (s, e) in self.spans(now, running) {
+                let (s, e) = (s.max(window_start), e.min(now));
+                if e <= s {
+                    continue;
+                }
+                let mut day = s.date_naive();
+                let last = e.date_naive();
+                while day <= last {
+                    let wd = day.weekday().num_days_from_monday() as usize;
+                    for h in 0..24u32 {
+                        if let Some(bounds) = hour_bounds(day, h) {
+                            hour_secs[wd][h as usize] +=
+                                overlap((s, e), bounds.0, bounds.1).as_secs();
+                        }
+                    }
+                    match day.succ_opt() {
+                        Some(next) => day = next,
+                        None => break,
+                    }
+                }
+            }
+        }
+
+        // The window holds exactly four of each weekday.
+        let weekday_avg_secs = hour_secs.map(|row| row.iter().sum::<u64>() / (PATTERN_DAYS / 7));
+        let col = |h: usize| hour_secs.iter().map(|row| row[h]).sum::<u64>();
+        let (mut best, mut best_sum) = (None, 0);
+        for start in 0..=22usize {
+            let sum = col(start) + col(start + 1);
+            if sum > best_sum {
+                (best, best_sum) = (Some(start as u32), sum);
+            }
+        }
+        Patterns {
+            weekday_avg_secs,
+            hour_secs,
+            best_start_hour: best,
+        }
+    }
+}
+
+/// Length of the overlap of `range` with `[from, to]` (zero if disjoint).
+fn overlap((start, end): Range, from: DateTime<Local>, to: DateTime<Local>) -> Duration {
+    let (s, e) = (start.max(from), end.min(to));
+    (e - s).to_std().unwrap_or(Duration::ZERO)
+}
+
+/// `[local midnight, next local midnight)` of `day`, cut at `now`.
+fn day_bounds(day: NaiveDate, now: DateTime<Local>) -> Option<Range> {
+    let from = local_midnight(day)?;
+    let to = day
+        .succ_opt()
+        .and_then(local_midnight)
+        .map_or(now, |end| end.min(now));
+    Some((from, to))
+}
+
+/// Bounds of local hour `h` of `day`; `None` if that hour does not exist (DST gap).
+fn hour_bounds(day: NaiveDate, h: u32) -> Option<Range> {
+    let at = |day: NaiveDate, h: u32| {
+        day.and_hms_opt(h, 0, 0)
+            .and_then(|n| Local.from_local_datetime(&n).earliest())
+    };
+    let start = at(day, h)?;
+    let end = if h == 23 {
+        day.succ_opt().and_then(|n| at(n, 0))
+    } else {
+        at(day, h + 1)
+    };
+    Some((start, end.unwrap_or(start + chrono::Duration::hours(1))))
 }
 
 /// Start of a local calendar day (the earliest instant if DST makes it ambiguous).
@@ -465,5 +742,180 @@ mod tests {
         let json = serde_json::to_string(&vec![s.clone()]).unwrap();
         let back: Vec<Session> = serde_json::from_str(&json).unwrap();
         assert_eq!(back, vec![s]);
+    }
+
+    // ---- stats view ----
+
+    fn wed() -> NaiveDate {
+        NaiveDate::from_ymd_opt(2026, 12, 2).unwrap()
+    }
+
+    /// Wednesday 2026-12-02 plus `n` days.
+    fn d(n: i64) -> NaiveDate {
+        wed() + CD::days(n)
+    }
+
+    fn on(day: NaiveDate, h: u32, m: u32) -> DateTime<Local> {
+        Local
+            .from_local_datetime(&day.and_hms_opt(h, m, 0).unwrap())
+            .earliest()
+            .unwrap()
+    }
+
+    fn now_wed() -> DateTime<Local> {
+        on(wed(), 12, 0)
+    }
+
+    fn block(day: NaiveDate, h: u32, minutes: i64) -> Session {
+        sess(on(day, h, 0), on(day, h, 0) + CD::minutes(minutes))
+    }
+
+    fn week_view(s: &Stats, anchor: NaiveDate, goal: u32) -> StatsView {
+        s.view(anchor, Span::Week, now_wed(), None, goal)
+    }
+
+    #[test]
+    fn stats_view_week_starts_monday() {
+        assert_eq!(wed().weekday(), chrono::Weekday::Wed);
+        let v = week_view(&mem(vec![]), wed(), 0);
+        assert_eq!(v.start, d(-2));
+        assert_eq!(v.start.weekday(), chrono::Weekday::Mon);
+        assert_eq!(v.days.len(), 7);
+        assert_eq!(v.days[0].date, v.start);
+        assert_eq!(v.days[6].date, d(4));
+    }
+
+    #[test]
+    fn stats_view_week_totals_and_average() {
+        let s = mem(vec![block(d(-2), 9, 60), block(wed(), 9, 30)]);
+        let v = week_view(&s, wed(), 0);
+        assert_eq!(v.total_secs, 5400);
+        assert_eq!(v.average_secs, Some(1800));
+    }
+
+    #[test]
+    fn stats_view_past_week_average_divides_by_7() {
+        let s = mem(vec![block(d(-7), 9, 70)]);
+        let v = week_view(&s, d(-7), 0);
+        assert_eq!(v.total_secs, 4200);
+        assert_eq!(v.average_secs, Some(600));
+    }
+
+    #[test]
+    fn stats_view_prev_week_like_for_like() {
+        // Previous week: Mon (d(-9)) and Thu (d(-6)); now is Wed noon.
+        let s = mem(vec![block(d(-9), 9, 60), block(d(-6), 9, 60)]);
+        let v = week_view(&s, wed(), 0);
+        assert_eq!(v.prev_total_secs, Some(3600));
+        // A past week compares full vs full.
+        let v = week_view(&s, d(-7), 0);
+        assert_eq!(v.prev_total_secs, Some(0));
+        let past = mem(vec![block(d(-16), 9, 60), block(d(-13), 9, 60)]);
+        assert_eq!(week_view(&past, d(-7), 0).prev_total_secs, Some(7200));
+    }
+
+    #[test]
+    fn stats_view_goal_met_days() {
+        let s = mem(vec![
+            block(d(-2), 9, 45),
+            block(d(-1), 9, 10),
+            block(wed(), 9, 30),
+        ]);
+        assert_eq!(week_view(&s, wed(), 30).goal_met_days, 2);
+        assert_eq!(week_view(&s, wed(), 0).goal_met_days, 0);
+    }
+
+    #[test]
+    fn stats_view_day_sessions_clipped() {
+        let s = mem(vec![sess(on(d(-1), 23, 0), on(wed(), 1, 0))]);
+        let r = running(on(wed(), 10, 0));
+        let v = s.view(wed(), Span::Day, on(wed(), 10, 30), Some(&r), 0);
+        assert_eq!(
+            v.sessions,
+            vec![
+                Interval {
+                    from_secs: 0,
+                    to_secs: 3600
+                },
+                Interval {
+                    from_secs: 36000,
+                    to_secs: 37800
+                },
+            ]
+        );
+        assert_eq!(v.total_secs, 5400);
+        assert_eq!(v.days.len(), 1);
+        assert!(v.average_secs.is_none() && v.prev_total_secs.is_none());
+    }
+
+    #[test]
+    fn stats_view_empty_history() {
+        let v = week_view(&mem(vec![]), wed(), 30);
+        assert_eq!(v.total_secs, 0);
+        assert_eq!(v.average_secs, Some(0));
+        assert_eq!(v.patterns, None);
+    }
+
+    #[test]
+    fn stats_view_future_anchor_clamps_to_today() {
+        let v = mem(vec![]).view(d(30), Span::Day, now_wed(), None, 0);
+        assert_eq!(v.start, wed());
+        assert_eq!(v.today, wed());
+    }
+
+    #[test]
+    fn patterns_need_a_week_of_history() {
+        let pat = |back: i64| week_view(&mem(vec![block(d(-back), 9, 30)]), wed(), 0).patterns;
+        assert_eq!(pat(6), None);
+        assert!(pat(7).is_some());
+    }
+
+    #[test]
+    fn patterns_weekday_average_divides_by_4() {
+        // d(-1) is a Tuesday inside the 28-day window.
+        let s = mem(vec![block(d(-1), 9, 120)]);
+        let p = s.patterns_window(wed(), now_wed(), None);
+        assert_eq!(p.weekday_avg_secs[1], 1800);
+        assert_eq!(p.weekday_avg_secs[0], 0);
+    }
+
+    #[test]
+    fn hour_matrix_splits_across_midnight() {
+        // d(-2) is a Monday.
+        let s = mem(vec![sess(on(d(-2), 23, 30), on(d(-1), 1, 15))]);
+        let p = s.patterns_window(wed(), now_wed(), None);
+        assert_eq!(p.hour_secs[0][23], 1800);
+        assert_eq!(p.hour_secs[1][0], 3600);
+        assert_eq!(p.hour_secs[1][1], 900);
+    }
+
+    #[test]
+    fn best_window_slides_and_prefers_earlier() {
+        let best = |v: Vec<Session>| {
+            mem(v)
+                .patterns_window(wed(), now_wed(), None)
+                .best_start_hour
+        };
+        assert_eq!(
+            best(vec![block(d(-1), 10, 60), block(d(-1), 11, 60)]),
+            Some(10)
+        );
+        assert_eq!(
+            best(vec![block(d(-1), 9, 120), block(d(-3), 14, 120)]),
+            Some(9)
+        );
+        assert_eq!(best(vec![]), None);
+    }
+
+    #[test]
+    fn stats_view_dst_day_does_not_panic() {
+        for (m, day) in [(3, 29), (10, 25)] {
+            let date = NaiveDate::from_ymd_opt(2026, m, day).unwrap();
+            let s = mem(vec![sess(on(date, 1, 0), on(date, 4, 0))]);
+            let v = s.view(date, Span::Day, on(date, 12, 0), None, 0);
+            assert_eq!(v.total_secs, v.days[0].secs);
+            let p = s.patterns_window(date, on(date, 12, 0), None);
+            assert!(p.hour_secs.iter().flatten().sum::<u64>() > 0);
+        }
     }
 }
