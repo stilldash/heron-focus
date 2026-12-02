@@ -5,7 +5,8 @@
 <h1 align="center">Heron Focus</h1>
 
 <p align="center">
-  <b>A free, open-source focus timer that closes the apps you don't want open.</b><br>
+  <b>A free, open-source focus timer that closes distracting apps, blocks sites<br>
+  and silences notifications while you work.</b><br>
   macOS · Windows · Linux
 </p>
 
@@ -16,82 +17,104 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/stilldash/heron-focus/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/stilldash/heron-focus?label=release&color=3E7C74"></a>
+  <a href="https://github.com/stilldash/heron-focus/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/stilldash/heron-focus?label=release&color=3f6a8a"></a>
   <a href="https://github.com/stilldash/heron-focus/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/stilldash/heron-focus/actions/workflows/ci.yml/badge.svg"></a>
-  <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/github/license/stilldash/heron-focus?color=3E7C74"></a>
+  <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/github/license/stilldash/heron-focus?color=3f6a8a"></a>
 </p>
-
-<table align="center">
-  <tr>
-    <td align="center">
-      <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="docs/img/panel-dark.png">
-        <img src="docs/img/panel-light.png" width="280" alt="The panel when idle: Start, two countdowns, this week's focus as seven bars, today's total with a goal ring.">
-      </picture>
-      <br><sub>Click the heron. Press Start.</sub>
-    </td>
-    <td align="center">
-      <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="docs/img/running-dark.png">
-        <img src="docs/img/running-light.png" width="280" alt="The panel during a session: the time, a Stop button and today's total.">
-      </picture>
-      <br><sub>One click to stop.</sub>
-    </td>
-  </tr>
-</table>
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/img/toast-dark.png">
-    <img src="docs/img/toast-light.png" width="319" alt="A small note: Telegram closed — you're in focus · 23 min in.">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/img/demo-dark.gif">
+    <img src="docs/img/demo-light.gif" width="720" alt="Click the heron in the menu bar and press Start. Telegram closes, Do Not Disturb turns on. Later Telegram is opened again and closes right away with a note: you're in focus, 23 min in. The statistics window shows the week.">
   </picture>
 </p>
 
-Press **Start** and a stopwatch begins counting your focus time from zero. While the
-session runs, the apps you chose can't stay open: launch one and it closes right away,
-with a short note: *you're in focus, 23 minutes in*. Stop whenever you want, with one click.
+Click the heron, press **Start**, and a stopwatch counts your focus time up from zero.
+While the session runs, the apps you picked can't stay open: launch one and it closes
+right away, with a short note: *you're in focus, 23 minutes in*. The sites you picked
+don't load, and on macOS Do Not Disturb is on. Press **Stop** whenever you want.
 
 > **Status: early preview.** Every commit to `main` ships a new build. Try it and tell us
 > what breaks: [open an issue](https://github.com/stilldash/heron-focus/issues/new/choose).
 
 ## Features
 
-- **Stopwatch by default.** Focus time counts up from zero. No target to hit, no guilt.
-- **Optional countdown.** Two one-click countdowns, 25 and 50 minutes by default. Set
-  them to anything from 1 to 180 minutes in Settings.
-- **Start/Stop from anywhere.** A global shortcut (⌥⌘F on macOS, Ctrl+Alt+F elsewhere)
-  starts a stopwatch or stops the running session. Change it or turn it off in Settings.
-- **App blocking, nothing else.** Pick the apps that pull you away. During a session
-  they're closed politely (the way you'd quit them yourself) and never force-killed.
-  On macOS and Windows an app that asks to save simply stays open (and is hidden or
-  minimized). On Linux apps are asked to quit with SIGTERM: most save or prompt, but some
-  quit without asking to save. Websites are deliberately out of scope.
-- **No friction to stop.** End a session early at any time. No strict mode, no lock-in.
-- **Today's total.** See how long you've been in focus today.
-- **This week.** Seven small bars in the panel show your focus time for the last seven
-  days.
-- **A gentle daily goal.** A thin ring next to today's total fills up as you go (3 hours
-  by default). No streaks, no nagging; set it to 0 to turn it off.
-- **Quiet tray icon.** The timer lives behind the icon; click to see it.
-- **Private.** No account, no cloud, no telemetry. Your data stays on your computer.
-- **macOS, Windows and Linux.**
+**During a session**
 
-<details>
-<summary><b>Settings</b></summary>
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/img/settings-dark.png">
-    <img src="docs/img/settings-light.png" width="420" alt="Settings: apps to close, countdown lengths, daily goal, the Start/Stop shortcut and open at login.">
-  </picture>
-</p>
-</details>
+- **Closes distracting apps.** Pick the apps that pull you away. They're closed politely,
+  the way you'd quit them yourself, and never force-killed. On macOS and Windows an app
+  that asks to save simply stays open (and is hidden or minimized). On Linux apps are asked
+  to quit with SIGTERM: most save or prompt, but some quit without asking to save.
+- **Blocks sites.** Add sites like `youtube.com` and they stop loading in every browser for
+  the length of the session. Your computer asks for an administrator password once when the
+  session starts, and the block is removed when it ends, even if Heron crashes.
+- **Do Not Disturb (macOS).** Optional. Heron turns Do Not Disturb on for the session and off
+  when it ends. A Focus you turned on yourself is left alone. Setup is one click: Heron
+  ships a ready shortcut and you press **Add Shortcut** once.
+- **Stopwatch by default.** Focus time counts up from zero. No target to hit, no guilt.
+  Two one-click countdowns, 25 and 50 minutes by default, if you want one.
+- **No friction to stop.** End a session at any time, in one click. No strict mode, no
+  lock-in.
+- **Start/Stop from anywhere.** A global shortcut (⌥⌘F on macOS, Ctrl+Alt+F elsewhere).
+
+**Afterwards**
+
+- **Today and this week in the panel.** Today's total with a thin daily-goal ring (3 hours
+  by default, set it to 0 to turn it off) and seven small bars for the last seven days.
+- **A statistics window.** Your week against the goal, each day's sessions on a timeline,
+  your busiest days and the hours you focus best.
+- **Private.** No account, no cloud, no telemetry. Your data stays on your computer.
+
+<table align="center">
+  <tr>
+    <td align="center">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/img/stats-dark.png">
+        <img src="docs/img/stats-light.png" width="420" alt="Statistics: 14 h 25 min this week with bars per day against a 3-hour goal, Wednesday's three sessions on a timeline, busiest days and a heatmap of the best hours.">
+      </picture>
+      <br><sub>Statistics</sub>
+    </td>
+    <td align="center">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/img/settings-dark.png">
+        <img src="docs/img/settings-light.png" width="300" alt="Settings: apps to close (Slack, Telegram, Steam), sites to block (youtube.com, reddit.com, x.com), countdowns, daily goal and the Start/Stop shortcut.">
+      </picture>
+      <br><sub>Settings</sub>
+    </td>
+  </tr>
+</table>
+
+## How is it different
+
+|                         | Heron Focus | SelfControl | Cold Turkey Blocker | Freedom |
+| ----------------------- | :---------: | :---------: | :-----------------: | :-----: |
+| Free                    | ✓           | ✓           | Free tier, Pro paid | Free plan, Premium paid |
+| Open source             | ✓           | ✓           |                     |         |
+| Closes apps             | ✓           |             | Pro                 | ✓       |
+| Blocks sites            | ✓           | ✓           | ✓                   | ✓       |
+| Stop any time           | ✓           |             | Optional lock       | Optional lock |
+| No account              | ✓           | ✓           | ✓                   |         |
+| Linux                   | ✓           |             |                     | Chrome extension, sites only |
+
+<sub>As of December 2026. Spotted something out of date? Open an issue.</sub>
+
+Heron is for people who want a nudge, not a cage: it puts the distraction one step
+further away and shows you how long you've been focused, but you can always stop.
 
 ## How it works
 
 Heron Focus is a [Tauri](https://tauri.app) app: a small Rust core with a web UI.
-The core watches for launches of the apps on your list and asks them to quit while a
-session is running. It needs no administrator rights, no system extension and no browser
-extension. See [docs/design.md](docs/design.md) for the full design.
+
+- **Apps.** The core watches for launches of the apps on your list and asks them to quit
+  while a session is running. This needs no administrator rights and no extensions.
+- **Sites.** At session start one small script runs with administrator rights. It adds the
+  sites to the system hosts file, then waits and removes them as soon as the session ends
+  or Heron's process disappears. The script is generated by Heron and never read from disk.
+- **Do Not Disturb.** macOS has no public API to switch Focus, so Heron runs a bundled,
+  signed shortcut named *Heron Focus*.
+
+See [docs/design.md](docs/design.md) and [docs/superpowers/specs](docs/superpowers/specs)
+for the full design.
 
 ## Install
 
@@ -119,15 +142,20 @@ Everything stays on your computer, in the app data folder for the identifier
 
 Files: `settings.json`, `sessions.json` and `heartbeat.json`. Delete the folder to reset.
 
-## Known limitations in v1
+## Known limitations
 
-- **Linux:** apps launched via Flatpak can't be blocked yet.
-- **Linux:** apps started through a wrapper script (for example some browsers) may not be
-  detected, because the running program has a different name than the launcher.
-- **Windows:** apps that minimize to the tray when closed keep running in the background.
+- **Sites:** tabs that are already open aren't closed or reloaded. Each site is blocked with
+  its `www.` and `m.` forms; other subdomains (such as `music.youtube.com`) need their own
+  entry.
+- **Sites on Linux** need `pkexec` (polkit) for the password prompt.
+- **Do Not Disturb** is macOS only. If Focus is shared across your devices, your iPhone goes
+  quiet too.
+- **Linux:** apps launched via Flatpak can't be closed yet, and apps started through a
+  wrapper script (for example some browsers) may not be detected.
 - **Linux tray:** tray clicks are not delivered, so use the **Open Heron** item in the
   tray menu.
-- **Windows:** the installer is unsigned for now (see Install).
+- **Windows:** apps that minimize to the tray when closed keep running in the background.
+  The installer is unsigned for now (see Install).
 
 ## Build from source
 
@@ -145,6 +173,8 @@ npm run tauri build   # produce installers in src-tauri/target/release/bundle
 
 Bug reports, ideas and pull requests are welcome. Please read
 [CONTRIBUTING.md](CONTRIBUTING.md) first, and note our [Code of Conduct](CODE_OF_CONDUCT.md).
+
+If Heron helps you focus, a ⭐ helps other people find it.
 
 ## Security
 
