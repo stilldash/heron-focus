@@ -200,6 +200,7 @@ pub fn step<C: ProcessControl>(
             if record(&mut state.stats.lock().unwrap(), s) {
                 clear_hb(&state.dir);
             }
+            crate::site_guard::end(&state.dir);
         }
         let status = session.status(now);
         if let Status::Running(r) = &status {
@@ -277,6 +278,7 @@ pub fn stop_now(state: &AppState, now: DateTime<Local>) -> Option<Session> {
         if record(&mut state.stats.lock().unwrap(), s) {
             clear_hb(&state.dir);
         }
+        crate::site_guard::end(&state.dir);
     }
     ended
 }
@@ -429,6 +431,33 @@ mod tests {
         assert_eq!(state.stats.lock().unwrap().sessions().len(), 1);
         assert_eq!(out.payload.status, Status::Idle);
         assert!(!state.session.lock().unwrap().is_running());
+    }
+
+    fn guard_marker(state: &AppState) -> std::path::PathBuf {
+        let m = crate::site_guard::marker_path(&state.dir, "0a1b2c3d");
+        std::fs::write(&m, "").unwrap();
+        m
+    }
+
+    #[test]
+    fn countdown_end_removes_guard_markers() {
+        let (_tmp, state, _fake, mut e, mut ls) = fixture();
+        let i0 = Instant::now();
+        start_now(&state, Mode::Countdown { minutes: 1 }, t0()).unwrap();
+        let m = guard_marker(&state);
+        step(&state, &mut e, &mut ls, t0() + CD::seconds(30), i0);
+        assert!(m.exists(), "kept while running");
+        step(&state, &mut e, &mut ls, t0() + CD::seconds(61), i0);
+        assert!(!m.exists());
+    }
+
+    #[test]
+    fn stop_now_removes_guard_markers() {
+        let (_tmp, state, _fake, _e, _ls) = fixture();
+        start_now(&state, Mode::Stopwatch, t0()).unwrap();
+        let m = guard_marker(&state);
+        stop_now(&state, t0() + CD::minutes(5));
+        assert!(!m.exists());
     }
 
     #[test]

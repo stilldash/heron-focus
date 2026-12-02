@@ -26,6 +26,8 @@ pub fn get_stats(state: State<'_, AppState>, anchor: NaiveDate, span: Span) -> R
 pub fn start(app: &AppHandle, mode: Mode) -> Res<()> {
     let state = app.state::<AppState>();
     runtime::start_now(&state, mode, Local::now())?;
+    let sites = state.settings.lock().unwrap().blocked_sites.clone();
+    crate::site_guard::begin(app, &state.dir, &sites);
     crate::tray::set_running(app, true);
     let _ = app.emit("status", runtime::payload_now(&state, Local::now()));
     Ok(())
