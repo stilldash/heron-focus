@@ -80,6 +80,22 @@ pub fn set_blocked(state: State<'_, AppState>, apps: Vec<BlockedApp>) -> Res<()>
     settings.save(&state.dir).map_err(|e| e.to_string())
 }
 
+/// Normalize, dedup and save; returns the stored list for the page to show.
+#[tauri::command]
+pub fn set_blocked_sites(state: State<'_, AppState>, sites: Vec<String>) -> Res<Vec<String>> {
+    let mut out: Vec<String> = Vec::with_capacity(sites.len());
+    for s in &sites {
+        let h = crate::sites::normalize_site(s)?;
+        if !out.contains(&h) {
+            out.push(h);
+        }
+    }
+    let mut settings = state.settings.lock().unwrap();
+    settings.blocked_sites = out.clone();
+    settings.save(&state.dir).map_err(|e| e.to_string())?;
+    Ok(out)
+}
+
 #[tauri::command]
 pub fn set_presets(app: AppHandle, presets: [u32; 2]) -> Res<()> {
     check_presets(presets)?;

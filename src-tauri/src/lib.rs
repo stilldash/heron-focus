@@ -7,6 +7,7 @@ pub mod runtime;
 pub mod session;
 pub mod settings;
 pub mod shortcut;
+pub mod sites;
 pub mod stats;
 pub mod toast;
 pub mod tray;
@@ -103,6 +104,7 @@ pub fn run() {
             commands::stop_session,
             commands::get_settings,
             commands::set_blocked,
+            commands::set_blocked_sites,
             commands::set_presets,
             commands::set_daily_goal,
             commands::set_shortcut,

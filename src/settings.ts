@@ -33,6 +33,7 @@ const root = document.getElementById("app") as HTMLElement;
 
 let settings: Settings = {
   blocked: [],
+  blockedSites: [],
   launchAtLogin: false,
   onboardingDone: true,
   presets: [25, 50],

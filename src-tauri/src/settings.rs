@@ -34,6 +34,8 @@ pub struct BlockedApp {
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
     pub blocked: Vec<BlockedApp>,
+    /// Host names blocked in the hosts file during focus.
+    pub blocked_sites: Vec<String>,
     pub launch_at_login: bool,
     pub onboarding_done: bool,
     pub presets: [u32; 2],
@@ -45,6 +47,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             blocked: Vec::new(),
+            blocked_sites: Vec::new(),
             launch_at_login: false,
             onboarding_done: false,
             presets: DEFAULT_PRESETS,
@@ -94,6 +97,7 @@ impl Settings {
 
     /// Out-of-range values from a hand-edited file fall back to defaults.
     fn sanitize(&mut self) {
+        self.blocked_sites.retain(|h| crate::sites::valid_host(h));
         if check_presets(self.presets).is_err() {
             self.presets = DEFAULT_PRESETS;
         }
@@ -150,6 +154,7 @@ mod tests {
         let d = TempDir::new().unwrap();
         let s = Settings {
             blocked: vec![app("com.tinyspeck.slackmacgap", "Slack")],
+            blocked_sites: vec!["youtube.com".into()],
             launch_at_login: true,
             onboarding_done: true,
             presets: [15, 90],
@@ -165,6 +170,7 @@ mod tests {
             "presets",
             "shortcut",
             "dailyGoalMinutes",
+            "blockedSites",
         ] {
             assert!(raw.contains(key), "{key} missing from {raw}");
         }
@@ -243,6 +249,7 @@ mod tests {
         std::fs::write(d.path().join("settings.json"), r#"{"onboardingDone":true}"#).unwrap();
         let s = Settings::load(d.path());
         assert!(s.onboarding_done && s.blocked.is_empty() && !s.launch_at_login);
+        assert!(s.blocked_sites.is_empty());
         assert_eq!(s.presets, DEFAULT_PRESETS);
     }
 
