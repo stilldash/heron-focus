@@ -889,11 +889,17 @@ input.switch:focus-visible {
 }
 .login {
   display: flex;
-  align-items: center;
-  gap: 8px;
+  flex-direction: column;
+  gap: 6px;
   margin-top: auto;
   padding-top: 10px;
   border-top: 1px solid var(--line);
+  font-size: 12px;
+}
+.login .opt {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 .login input {
   accent-color: var(--accent);

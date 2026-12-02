@@ -201,6 +201,7 @@ pub fn step<C: ProcessControl>(
                 clear_hb(&state.dir);
             }
             crate::site_guard::end(&state.dir);
+            crate::dnd::end(&state.dir);
         }
         let status = session.status(now);
         if let Status::Running(r) = &status {
@@ -279,6 +280,7 @@ pub fn stop_now(state: &AppState, now: DateTime<Local>) -> Option<Session> {
             clear_hb(&state.dir);
         }
         crate::site_guard::end(&state.dir);
+        crate::dnd::end(&state.dir);
     }
     ended
 }

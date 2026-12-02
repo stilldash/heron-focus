@@ -20,6 +20,7 @@ import {
   PRESET_MIN,
   setBlocked,
   setDailyGoal,
+  setDndDuringFocus,
   setLaunchAtLogin,
   setPresets,
   setShortcut,
@@ -41,6 +42,7 @@ let settings: Settings = {
   presets: [25, 50],
   shortcut: DEFAULT_SHORTCUT,
   dailyGoalMinutes: DEFAULT_GOAL,
+  dndDuringFocus: false,
 };
 /** Message under the timer card (presets, goal, shortcut). */
 let timerMessage = "";
@@ -425,6 +427,40 @@ function sitesSection(): HTMLElement {
     requestAnimationFrame(() => input.focus());
   }
   return section;
+}
+
+// Do Not Disturb during focus (macOS only).
+const isMac = navigator.userAgent.includes("Mac");
+/** The Add Shortcut sheet was opened; check again when the window is back. */
+let dndPending = false;
+let dndMessage = "";
+
+async function saveDnd(want: boolean, offer: boolean) {
+  rev++;
+  try {
+    const res = await setDndDuringFocus(want, offer);
+    settings.dndDuringFocus = res === "on";
+    dndPending = res === "needsShortcut";
+    dndMessage = dndPending ? "Add the shortcut in Shortcuts, then come back here." : "";
+  } catch (e) {
+    dndPending = false;
+    dndMessage = errText(e);
+  }
+  render();
+}
+
+/** The Do Not Disturb checkbox for the footer, with its hint and note. */
+function dndToggle(): HTMLElement[] {
+  const label = el("label", "opt");
+  const box = el("input");
+  box.type = "checkbox";
+  box.checked = settings.dndDuringFocus;
+  box.addEventListener("change", () => void saveDnd(box.checked, true));
+  label.title = "Also silences your iPhone if Focus is shared across devices.";
+  label.append(box, el("span", undefined, "Do Not Disturb during focus"));
+  const out: HTMLElement[] = [label];
+  if (dndMessage) out.push(el("p", dndPending ? "hint" : "error", dndMessage));
+  return out;
 }
 
 function pickRow(entry: Entry): HTMLLIElement {
@@ -812,7 +848,8 @@ function render() {
   }
   main.append(timerSection());
 
-  const label = el("label", "login");
+  const footer = el("div", "login");
+  const label = el("label", "opt");
   const box = el("input");
   box.type = "checkbox";
   box.checked = settings.launchAtLogin;
@@ -830,7 +867,9 @@ function render() {
     }
   });
   label.append(box, el("span", undefined, "Open Heron at login"));
-  main.append(label);
+  footer.append(label);
+  if (isMac) footer.append(...dndToggle());
+  main.append(footer);
   root.append(main);
 }
 
@@ -867,6 +906,9 @@ window.addEventListener(
   true,
 );
 window.addEventListener("keyup", onRecordKeyUp, true);
+window.addEventListener("focus", () => {
+  if (dndPending) void saveDnd(true, false);
+});
 window.addEventListener("blur", stopRecording);
 
 // The window is hidden and reused: Rust emits this each time it shows it.

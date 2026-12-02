@@ -2,6 +2,7 @@ pub mod accent;
 pub mod apps;
 pub mod blocker;
 pub mod commands;
+pub mod dnd;
 pub mod format;
 pub mod runtime;
 pub mod session;
@@ -82,6 +83,8 @@ pub fn run() {
             let dir = app.path().app_data_dir()?;
             app.manage(runtime::init_state(dir.clone())?);
             site_guard::cleanup_leftovers(&dir);
+            // No session runs at launch: a flag here was left by a crash.
+            dnd::end(&dir);
             tray::init(app.handle())?;
             shortcut::init(app.handle());
             runtime::spawn_loop(app.handle().clone());
@@ -107,6 +110,7 @@ pub fn run() {
             commands::get_settings,
             commands::set_blocked,
             commands::set_blocked_sites,
+            commands::set_dnd_during_focus,
             commands::set_presets,
             commands::set_daily_goal,
             commands::set_shortcut,
