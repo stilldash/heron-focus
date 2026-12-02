@@ -15,7 +15,7 @@ addresses. Aleksandr agreed it's worth building now, before the Apple Developer 
   block is lifted.
 - Works on Windows and macOS now. On macOS it uses a temporary elevation path until the
   Developer ID helper exists. The rest of the code doesn't change when the helper arrives.
-- Linux is out of v1: the section is hidden there (`cfg`), since nobody can test it yet.
+- Linux is in v1 too (Aleksandr's call); he will find a Linux user to test it.
 
 ## Non-goals (for now)
 - **Already open tabs** (Aleksandr's call): they aren't closed or reloaded. The block applies to
@@ -50,7 +50,9 @@ addresses. Aleksandr agreed it's worth building now, before the Apple Developer 
   name, `www.` and `m.` (hosts has no wildcards, so other subdomains such as
   `music.youtube.com` need their own entry, and the user can add them), for IPv4 (`0.0.0.0`) and IPv6 (`::`). Then the DNS cache is flushed:
   - macOS: `dscacheutil -flushcache; killall -HUP mDNSResponder`;
-  - Windows: `ipconfig /flushdns`.
+  - Windows: `ipconfig /flushdns`;
+  - Linux: `resolvectl flush-caches` when systemd-resolved is present, otherwise nothing
+    (most distributions without it don't cache).
 - **Elevation, one prompt per session.** Hosts needs admin rights. At session start Heron runs
   one small elevated script, which:
   1. writes the block and flushes DNS;
@@ -66,6 +68,8 @@ addresses. Aleksandr agreed it's worth building now, before the Apple Developer 
     script.
   - macOS, for now: the system admin password / Touch ID dialog, via
     `osascript -e 'do shell script "…" with administrator privileges'`.
+  - Linux: `pkexec` (polkit's admin dialog) with the same POSIX sh script as macOS. If
+    `pkexec` is missing, it counts as a failure and shows the toast.
   - Later on macOS: a privileged helper registered once with `SMAppService`. It needs a Developer
     ID signature. It replaces only this elevation step; then no prompt per session.
 - **Startup cleanup.** On launch, Heron looks for a Heron block in hosts. It acts only if the
