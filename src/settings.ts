@@ -449,20 +449,18 @@ async function saveDnd(want: boolean, offer: boolean) {
   render();
 }
 
-function dndSection(): HTMLElement {
-  const section = el("section", "dnd");
-  const label = el("label", "dnd-toggle");
+/** The Do Not Disturb checkbox for the footer, with its hint and note. */
+function dndToggle(): HTMLElement[] {
+  const label = el("label", "opt");
   const box = el("input");
   box.type = "checkbox";
   box.checked = settings.dndDuringFocus;
   box.addEventListener("change", () => void saveDnd(box.checked, true));
-  label.append(box, el("span", undefined, "Turn on Do Not Disturb during focus"));
-  section.append(
-    label,
-    el("p", "hint", "Also silences your iPhone if Focus is shared across devices."),
-  );
-  if (dndMessage) section.append(el("p", dndPending ? "hint" : "error", dndMessage));
-  return section;
+  label.title = "Also silences your iPhone if Focus is shared across devices.";
+  label.append(box, el("span", undefined, "Do Not Disturb during focus"));
+  const out: HTMLElement[] = [label];
+  if (dndMessage) out.push(el("p", dndPending ? "hint" : "error", dndMessage));
+  return out;
 }
 
 function pickRow(entry: Entry): HTMLLIElement {
@@ -847,11 +845,11 @@ function render() {
     main.append(actions);
     if (message) main.append(el("p", "error", message));
     main.append(sitesSection());
-    if (isMac) main.append(dndSection());
   }
   main.append(timerSection());
 
-  const label = el("label", "login");
+  const footer = el("div", "login");
+  const label = el("label", "opt");
   const box = el("input");
   box.type = "checkbox";
   box.checked = settings.launchAtLogin;
@@ -869,7 +867,9 @@ function render() {
     }
   });
   label.append(box, el("span", undefined, "Open Heron at login"));
-  main.append(label);
+  footer.append(label);
+  if (isMac) footer.append(...dndToggle());
+  main.append(footer);
   root.append(main);
 }
 

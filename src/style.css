@@ -531,24 +531,6 @@ button.remove:hover {
   font-size: 12px;
   color: var(--muted);
 }
-.dnd {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin-top: 10px;
-}
-.dnd-toggle {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.dnd-toggle input {
-  accent-color: var(--accent);
-  margin: 0;
-}
-.dnd .hint {
-  padding-left: 21px;
-}
 .site-add {
   display: flex;
   gap: 8px;
@@ -907,11 +889,17 @@ input.switch:focus-visible {
 }
 .login {
   display: flex;
-  align-items: center;
-  gap: 8px;
+  flex-direction: column;
+  gap: 6px;
   margin-top: auto;
   padding-top: 10px;
   border-top: 1px solid var(--line);
+  font-size: 12px;
+}
+.login .opt {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 .login input {
   accent-color: var(--accent);
