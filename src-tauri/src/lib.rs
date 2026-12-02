@@ -22,16 +22,20 @@ fn configure_platform(app: &mut tauri::App) {
 #[cfg(not(target_os = "macos"))]
 fn configure_platform(_app: &mut tauri::App) {}
 
-/// First close of the settings window completes onboarding.
+/// First close of the settings window completes onboarding and opens the tray
+/// panel, so a new user sees where focus starts (Settings has no Start button).
 fn finish_onboarding(app: &tauri::AppHandle) {
     let state = app.state::<runtime::AppState>();
     let mut settings = state.settings.lock().unwrap();
-    if !settings.onboarding_done {
-        settings.onboarding_done = true;
-        if let Err(e) = settings.save(&state.dir) {
-            eprintln!("heron: failed to save settings: {e}");
-        }
+    if settings.onboarding_done {
+        return;
     }
+    settings.onboarding_done = true;
+    if let Err(e) = settings.save(&state.dir) {
+        eprintln!("heron: failed to save settings: {e}");
+    }
+    drop(settings);
+    tray::show_panel(app);
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
