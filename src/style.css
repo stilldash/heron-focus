@@ -193,13 +193,42 @@ button.start {
   display: flex;
   gap: 6px;
   height: 34px;
+  margin-top: 10px;
 }
 .bars .col {
+  position: relative;
   flex: 1;
   display: flex;
   align-items: flex-end;
   justify-content: center;
   height: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  cursor: pointer;
+}
+.bars .col:hover {
+  background: none;
+}
+.bars .col:active {
+  transform: none;
+}
+.col .val {
+  position: absolute;
+  left: 50%;
+  bottom: 4px;
+  transform: translateX(-50%);
+  font-size: 9px;
+  line-height: 1;
+  white-space: nowrap;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.col.now .val {
+  color: var(--fg);
+  font-weight: 600;
 }
 .bar-v {
   width: 12px;
@@ -350,6 +379,7 @@ footer {
   font-size: 12px;
 }
 .today {
+  margin-right: auto;
   display: flex;
   align-items: center;
   gap: 6px;

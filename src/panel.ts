@@ -1,11 +1,13 @@
 import "./style.css";
 import { followSystemAccent } from "./accent";
+import { shortHours } from "./format";
 import {
   clock,
   getStatus,
   minutesLabel,
   onStatus,
   openSettings,
+  openStats,
   startSession,
   stopSession,
   type StatusPayload,
@@ -51,6 +53,8 @@ const HERON =
 const GEAR =
   '<circle cx="12" cy="12" r="3"/>' +
   '<path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>';
+
+const CHART = '<path d="M4 4v16h16"/><path d="M7 15l4-4 3 3 5-6"/>';
 
 const PLAY = '<path d="M5 3.2v9.6l7.6-4.8z" fill="currentColor"/>';
 const STOP = '<rect x="4" y="4" width="8" height="8" rx="1.6" fill="currentColor"/>';
@@ -143,21 +147,25 @@ function weekChart(): HTMLElement {
   if (goalSecs > 0) {
     const line = el("div", "goal-line");
     line.style.bottom = `${(goalSecs / max) * 100}%`;
-    line.title = `Goal · ${minutesLabel(current.goalMinutes)}`;
     bars.append(line);
   }
   const days = el("div", "days");
   current.week.forEach((d, i) => {
     const today = i === current.week.length - 1;
-    const col = el("div", today ? "col now" : "col");
-    col.title = d.label;
+    const col = el("button", today ? "col now" : "col");
+    col.setAttribute("type", "button");
     col.setAttribute("aria-label", d.label);
+    col.addEventListener("click", () => run(openStats(d.date)));
     const bar = el("div", d.secs >= 60 ? "bar-v" : "bar-v zero");
-    if (d.secs >= 60) bar.style.height = `${Math.max(6, (d.secs / max) * 100)}%`;
-    col.append(bar);
+    const val = el("span", "val", shortHours(d.secs));
+    if (d.secs >= 60) {
+      const h = Math.max(6, (d.secs / max) * 100);
+      bar.style.height = `${h}%`;
+      val.style.bottom = `calc(${h}% + 2px)`;
+    }
+    col.append(val, bar);
     bars.append(col);
     const initial = el("span", today ? "now" : "", d.initial);
-    initial.title = d.label;
     days.append(initial);
   });
   wrap.append(bars, days);
@@ -239,8 +247,9 @@ function footer(): HTMLElement {
   else today.append(document.createTextNode(current.today));
   const gear = button("", "gear", () => run(openSettings()), icon("glyph", "0 0 24 24", GEAR));
   gear.setAttribute("aria-label", "Settings");
-  gear.title = "Settings";
-  f.append(today, gear);
+  const stats = button("", "gear", () => run(openStats()), icon("glyph", "0 0 24 24", CHART));
+  stats.setAttribute("aria-label", "Statistics");
+  f.append(today, stats, gear);
   return f;
 }
 
