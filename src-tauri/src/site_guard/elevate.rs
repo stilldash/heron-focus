@@ -135,7 +135,7 @@ fn platform(job: &Job) -> Result<(), ElevateError> {
     let result = match job {
         Job::Start(_) => Ok(()),
         Job::Cleanup { .. } => unsafe {
-            WaitForSingleObject(process, INFINITE);
+            let _ = WaitForSingleObject(process, INFINITE);
             let mut code = 0u32;
             let _ = GetExitCodeProcess(process, &mut code);
             if code == 0 {
@@ -171,6 +171,7 @@ mod tests {
     fn run_elevated_checks_inputs_first() {
         let job = Job::Cleanup {
             hosts_file: "/tmp/it's".into(),
+            tokens: vec!["0a1b2c3d".into()],
         };
         assert!(matches!(run_elevated(&job), Err(ElevateError::Failed(_))));
     }

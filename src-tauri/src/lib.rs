@@ -81,7 +81,7 @@ pub fn run() {
             configure_platform(app);
             let dir = app.path().app_data_dir()?;
             app.manage(runtime::init_state(dir.clone())?);
-            site_guard::cleanup_if_stale(&dir);
+            site_guard::cleanup_leftovers(&dir);
             tray::init(app.handle())?;
             shortcut::init(app.handle());
             runtime::spawn_loop(app.handle().clone());

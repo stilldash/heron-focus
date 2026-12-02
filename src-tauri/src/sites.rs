@@ -136,9 +136,16 @@ pub fn apply_block(hosts: &str, token: &str, sites: &[String]) -> String {
 }
 
 pub fn has_block(hosts: &str) -> bool {
+    !block_tokens(hosts).is_empty()
+}
+
+/// Tokens of the Heron blocks present, in file order.
+pub fn block_tokens(hosts: &str) -> Vec<String> {
     hosts
         .lines()
-        .any(|l| open_token(l.trim_end_matches('\r')).is_some())
+        .filter_map(|l| open_token(l.trim_end_matches('\r')))
+        .map(str::to_string)
+        .collect()
 }
 
 /// 8 hex chars, unique enough for one machine's sessions.
@@ -227,6 +234,7 @@ mod tests {
         let left = remove_block(&both, Some("aaaaaaaa"));
         assert!(left.contains("y.com") && !left.contains("x.com"));
         assert!(!has_block(&remove_block(&both, None)));
+        assert_eq!(block_tokens(&both), ["aaaaaaaa", "bbbbbbbb"]);
     }
 
     #[test]

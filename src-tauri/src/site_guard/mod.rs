@@ -3,6 +3,8 @@
 //! it when Heron deletes the session's marker file or Heron's process dies.
 //! The script text is generated here and passed inline; it is never read
 //! from disk, so a user-writable app folder can't be used to gain admin.
+//! The elevated side only reads the marker, never writes into the app
+//! folder, so links planted there can't redirect a privileged write.
 
 mod elevate;
 mod script;
@@ -11,7 +13,7 @@ pub use elevate::{applescript_quote, ps_encoded, run_elevated, ElevateError};
 pub use script::{ps_script, sh_script};
 
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
 use tauri::AppHandle;
 
@@ -24,8 +26,6 @@ pub struct Guard {
     pub pid: u32,
     /// `<dir>/site-guard-<token>.on`; deleting it ends the block.
     pub marker: PathBuf,
-    /// `<dir>/site-guard.alive`, touched by the watcher every 2 s.
-    pub alive: PathBuf,
     /// Already expanded via `sites::host_names`.
     pub hosts: Vec<String>,
     /// `sites::hosts_path()` in production, a temp file in tests.
@@ -35,16 +35,16 @@ pub struct Guard {
 #[derive(Debug, Clone)]
 pub enum Job {
     Start(Guard),
-    /// Remove every Heron block (left behind by a power loss).
+    /// Remove these sessions' blocks (left behind by a power loss).
+    /// Named tokens only, so a session started meanwhile keeps its block.
     Cleanup {
         hosts_file: PathBuf,
+        tokens: Vec<String>,
     },
 }
 
-pub const ALIVE_FILE: &str = "site-guard.alive";
-
-/// The heartbeat counts as stale (no live watcher) when older than this.
-const STALE: Duration = Duration::from_secs(10);
+/// A dead Heron's watcher notices within 2 s and removes its own block.
+const WATCHER_GRACE: Duration = Duration::from_secs(5);
 
 /// Session start: create the marker, then ask for permission off the main
 /// thread. The session never waits for the dialog. No sites, no prompt.
@@ -62,7 +62,6 @@ pub fn begin(app: &AppHandle, dir: &Path, sites: &[String]) {
         token,
         pid: std::process::id(),
         marker: marker.clone(),
-        alive: dir.join(ALIVE_FILE),
         hosts: crate::sites::host_names(sites),
         hosts_file: crate::sites::hosts_path(),
     };
@@ -76,8 +75,10 @@ pub fn begin(app: &AppHandle, dir: &Path, sites: &[String]) {
                 "Sites aren't blocked"
             }
         };
-        let _ = std::fs::remove_file(&marker);
-        crate::toast::show(&app, text.to_string(), false);
+        // No toast if the session already ended while the dialog was open.
+        if std::fs::remove_file(&marker).is_ok() {
+            crate::toast::show(&app, text.to_string(), false);
+        }
     });
 }
 
@@ -96,27 +97,28 @@ pub fn end(dir: &Path) {
     }
 }
 
-/// True when no watcher has touched the heartbeat recently.
-fn watcher_stale(dir: &Path) -> bool {
-    std::fs::metadata(dir.join(ALIVE_FILE))
-        .and_then(|m| m.modified())
-        .ok()
-        .and_then(|t| SystemTime::now().duration_since(t).ok())
-        .is_none_or(|age| age > STALE)
+fn hosts_tokens(hosts_file: &Path) -> Vec<String> {
+    std::fs::read_to_string(hosts_file)
+        .map(|t| crate::sites::block_tokens(&t))
+        .unwrap_or_default()
 }
 
-/// Launch: a Heron block left by a power loss or a killed watcher is removed
-/// with one prompt. A live watcher is left to clean up by itself.
-pub fn cleanup_if_stale(dir: &Path) {
+/// Launch: markers left by a crash are deleted so old watchers stop. A
+/// block still there after they had time to clean up was left by a power
+/// loss or a killed watcher, and is removed with one prompt.
+pub fn cleanup_leftovers(dir: &Path) {
+    end(dir);
     let hosts_file = crate::sites::hosts_path();
-    let has = std::fs::read_to_string(&hosts_file)
-        .map(|t| crate::sites::has_block(&t))
-        .unwrap_or(false);
-    if !has || !watcher_stale(dir) {
+    if hosts_tokens(&hosts_file).is_empty() {
         return;
     }
     std::thread::spawn(move || {
-        if let Err(e) = run_elevated(&Job::Cleanup { hosts_file }) {
+        std::thread::sleep(WATCHER_GRACE);
+        let tokens = hosts_tokens(&hosts_file);
+        if tokens.is_empty() {
+            return;
+        }
+        if let Err(e) = run_elevated(&Job::Cleanup { hosts_file, tokens }) {
             eprintln!("heron: site guard cleanup failed: {e:?}");
         }
     });
@@ -124,6 +126,12 @@ pub fn cleanup_if_stale(dir: &Path) {
 
 pub fn marker_path(dir: &Path, token: &str) -> PathBuf {
     dir.join(format!("site-guard-{token}.on"))
+}
+
+fn valid_token(t: &str) -> bool {
+    t.len() == 8
+        && t.bytes()
+            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
 }
 
 fn safe_path(p: &Path) -> bool {
@@ -134,16 +142,19 @@ fn safe_path(p: &Path) -> bool {
 /// Everything that goes into a script, checked before it is generated.
 pub fn check_inputs(job: &Job) -> Result<(), String> {
     match job {
-        Job::Cleanup { hosts_file } => {
+        Job::Cleanup { hosts_file, tokens } => {
             if !safe_path(hosts_file) {
                 return Err("unsafe hosts path".into());
             }
+            if tokens.is_empty() || !tokens.iter().all(|t| valid_token(t)) {
+                return Err("bad tokens".into());
+            }
         }
         Job::Start(g) => {
-            if g.token.len() != 8 || !g.token.bytes().all(|b| b.is_ascii_hexdigit()) {
+            if !valid_token(&g.token) {
                 return Err("bad token".into());
             }
-            if let Some(p) = [&g.marker, &g.alive, &g.hosts_file]
+            if let Some(p) = [&g.marker, &g.hosts_file]
                 .into_iter()
                 .find(|p| !safe_path(p))
             {
@@ -169,7 +180,6 @@ mod tests {
             token: "0a1b2c3d".into(),
             pid: 1,
             marker: "/tmp/m.on".into(),
-            alive: "/tmp/a".into(),
             hosts: vec!["x.com".into()],
             hosts_file: "/tmp/hosts".into(),
         }
@@ -187,11 +197,15 @@ mod tests {
     }
 
     #[test]
-    fn missing_heartbeat_is_stale() {
-        let d = tempfile::TempDir::new().unwrap();
-        assert!(watcher_stale(d.path()));
-        std::fs::write(d.path().join(ALIVE_FILE), "").unwrap();
-        assert!(!watcher_stale(d.path()));
+    fn check_inputs_cleanup_needs_valid_tokens() {
+        let job = |tokens: Vec<&str>| Job::Cleanup {
+            hosts_file: "/tmp/hosts".into(),
+            tokens: tokens.into_iter().map(String::from).collect(),
+        };
+        assert!(check_inputs(&job(vec!["0a1b2c3d"])).is_ok());
+        assert!(check_inputs(&job(vec![])).is_err());
+        assert!(check_inputs(&job(vec!["0A1B2C3D"])).is_err());
+        assert!(check_inputs(&job(vec!["x';rm"])).is_err());
     }
 
     #[test]
