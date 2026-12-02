@@ -939,27 +939,6 @@ main.stats {
   align-items: center;
   gap: 14px;
 }
-.segmented {
-  display: inline-flex;
-  padding: 2px;
-  gap: 2px;
-  border-radius: 8px;
-  background: var(--hover);
-}
-.segmented button.seg {
-  padding: 3px 14px;
-  border-radius: 6px;
-  background: none;
-  color: var(--fg);
-  font-weight: 500;
-}
-.segmented button.seg:hover {
-  background: var(--line);
-}
-.segmented button.seg.on {
-  background: var(--surface);
-  box-shadow: var(--shadow);
-}
 .period-nav {
   display: flex;
   align-items: center;
@@ -1048,7 +1027,7 @@ h1.period {
   position: relative;
   display: flex;
   gap: 10px;
-  height: 150px;
+  height: 120px;
 }
 button.wk-col {
   flex: 1;
@@ -1079,10 +1058,10 @@ button.wk-col:active {
 .wk-col:hover .wk-bar {
   background: color-mix(in srgb, var(--accent) 45%, transparent);
 }
-.wk-col.now .wk-bar {
+.wk-col.sel .wk-bar {
   background: var(--accent);
 }
-.wk-col.now:hover .wk-bar {
+.wk-col.sel:hover .wk-bar {
   background: var(--accent-hover);
 }
 .wk-bar.zero,
@@ -1104,7 +1083,7 @@ button.wk-col:active {
   background: var(--surface);
   padding: 0 2px;
 }
-.wk-col.now .wk-val {
+.wk-col.sel .wk-val {
   color: var(--fg);
   font-weight: 600;
 }
@@ -1137,14 +1116,26 @@ button.wk-col:active {
   flex: 1;
   text-align: center;
 }
-.wk-days .now {
+.wk-days .sel {
   color: var(--accent-ink);
   font-weight: 600;
 }
 
 /* day timeline */
+.day-head {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.day-head .day-name {
+  font-size: 15px;
+  font-weight: 600;
+}
+.day-head .extra {
+  color: var(--muted);
+  font-size: 13px;
+}
 .timeline {
-  margin-top: 18px;
+  margin-top: 14px;
 }
 .tl-track {
   position: relative;

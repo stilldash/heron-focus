@@ -1,7 +1,7 @@
 import "./style.css";
 import { followSystemAccent } from "./accent";
 import { listen } from "@tauri-apps/api/event";
-import { closeStats, getStats, type Patterns, type Span, type StatsView } from "./api";
+import { closeStats, getStats, type Patterns, type StatsView } from "./api";
 import {
   addDays,
   clockOfDay,
@@ -23,13 +23,13 @@ followSystemAccent();
 const root = document.getElementById("app") as HTMLElement;
 const INITIALS = ["M", "T", "W", "T", "F", "S", "S"];
 
-/** The view the window shows; `anchor` is a day inside the shown period. */
-const state: { span: Span; anchor: string; today: string } = {
-  span: "week",
-  anchor: localToday(),
+/** The selected day; the window shows its week and, under it, the day. */
+const state: { selected: string; today: string } = {
+  selected: localToday(),
   today: localToday(),
 };
-let view: StatsView | null = null;
+let week: StatsView | null = null;
+let day: StatsView | null = null;
 let error = "";
 /** Bumped per request; older responses are dropped. */
 let seq = 0;
@@ -56,23 +56,24 @@ function button(label: string, cls: string, onClick: () => void): HTMLButtonElem
 
 /* ---------- state ---------- */
 
-/** First day of the period that holds `anchor`. */
-const periodStart = (span: Span, anchor: string) => (span === "week" ? mondayOf(anchor) : anchor);
-
 function atLatest(): boolean {
-  return periodStart(state.span, state.anchor) >= periodStart(state.span, state.today);
+  return mondayOf(state.selected) >= mondayOf(state.today);
 }
 
 async function load(animate = false) {
   const mine = ++seq;
   if (animate) fade = true;
   try {
-    const next = await getStats(state.anchor, state.span);
+    const [w, d] = await Promise.all([
+      getStats(state.selected, "week"),
+      getStats(state.selected, "day"),
+    ]);
     if (mine !== seq) return;
-    view = next;
+    week = w;
+    day = d;
     error = "";
-    state.today = next.today;
-    if (state.anchor > next.today) state.anchor = next.today;
+    state.today = w.today;
+    if (state.selected > w.today) state.selected = w.today;
   } catch (e) {
     if (mine !== seq) return;
     error = typeof e === "string" ? e : e instanceof Error ? e.message : String(e);
@@ -81,28 +82,24 @@ async function load(animate = false) {
   if (animate) announce();
 }
 
+/** A week back or forward; the same weekday stays selected. */
 function step(dir: -1 | 1) {
   if (dir === 1 && atLatest()) return;
-  const next = addDays(state.anchor, state.span === "week" ? 7 * dir : dir);
-  state.anchor = next > state.today ? state.today : next;
+  const next = addDays(state.selected, 7 * dir);
+  state.selected = next > state.today ? state.today : next;
   void load(true);
 }
 
-function show(span: Span, anchor = state.anchor) {
-  if (span === state.span && anchor === state.anchor) return;
-  state.span = span;
-  state.anchor = anchor > state.today ? state.today : anchor;
-  void load(true);
+/** Select a day of the shown week. */
+function select(date: string) {
+  if (date === state.selected || date > state.today) return;
+  state.selected = date;
+  void load();
 }
 
 /* ---------- shell: built once, updated in place ---------- */
 
 const main = el("main", "stats");
-const segButtons = (["day", "week"] as const).map((span) => {
-  const b = button(span === "day" ? "Day" : "Week", "seg", () => show(span));
-  b.dataset.key = `seg-${span}`;
-  return { span, b };
-});
 const prevBtn = button("‹", "nav", () => step(-1));
 prevBtn.dataset.key = "prev";
 const nextBtn = button("›", "nav", () => step(1));
@@ -115,30 +112,20 @@ live.setAttribute("aria-atomic", "true");
 const body = el("div", "stats-body");
 {
   const bar = el("header", "stats-top");
-  const seg = el("div", "segmented");
-  seg.setAttribute("role", "group");
-  seg.setAttribute("aria-label", "Period");
-  seg.append(...segButtons.map((x) => x.b));
   const nav = el("div", "period-nav");
   nav.append(prevBtn, nextBtn, titleEl);
-  bar.append(seg, nav);
+  bar.append(nav);
   main.append(bar, live, body);
   root.replaceChildren(main);
 }
 
 function periodTitle(): string {
-  const start = periodStart(state.span, state.anchor);
-  return state.span === "week" ? weekTitle(start) : dayTitle(start);
+  return weekTitle(mondayOf(state.selected));
 }
 
 function updateTopBar() {
-  for (const { span, b } of segButtons) {
-    b.classList.toggle("on", state.span === span);
-    b.setAttribute("aria-pressed", String(state.span === span));
-  }
-  const week = state.span === "week";
-  prevBtn.setAttribute("aria-label", week ? "Previous week" : "Previous day");
-  nextBtn.setAttribute("aria-label", week ? "Next week" : "Next day");
+  prevBtn.setAttribute("aria-label", "Previous week");
+  nextBtn.setAttribute("aria-label", "Next week");
   const wasFocused = document.activeElement === nextBtn;
   nextBtn.disabled = atLatest();
   if (wasFocused && nextBtn.disabled) prevBtn.focus();
@@ -146,9 +133,8 @@ function updateTopBar() {
 }
 
 function announce() {
-  const v = view;
-  const total = v ? `, ${spokenDuration(v.totalSecs)}` : "";
-  live.textContent = `${state.span === "week" ? "Week of" : ""} ${periodTitle()}${total}`.trim();
+  const total = week ? `, ${spokenDuration(week.totalSecs)}` : "";
+  live.textContent = `Week of ${periodTitle()}${total}`;
 }
 
 /* ---------- headline ---------- */
@@ -194,18 +180,15 @@ function weekView(v: StatsView): HTMLElement {
   const initials = el("div", "wk-days");
   initials.setAttribute("aria-hidden", "true");
   for (const d of v.days) {
-    const isToday = d.date === v.today;
+    const isSel = d.date === state.selected;
     const future = d.date > v.today;
-    const col = el("button", isToday ? "wk-col now" : "wk-col");
+    const col = el("button", isSel ? "wk-col sel" : "wk-col");
     col.type = "button";
     col.disabled = future;
     col.dataset.key = `bar-${d.date}`;
     col.setAttribute("aria-label", `${longDay(d.date)}, ${spokenDuration(d.secs)}`);
-    col.addEventListener("click", () => {
-      show("day", d.date);
-      // The bar is replaced by the re-render; keep keyboard focus in the toolbar.
-      segButtons[0].b.focus();
-    });
+    col.setAttribute("aria-pressed", String(isSel));
+    col.addEventListener("click", () => select(d.date));
     const val = el("span", "wk-val", shortHours(d.secs));
     val.setAttribute("aria-hidden", "true");
     const bar = el("span", d.secs >= 60 ? "wk-bar" : "wk-bar zero");
@@ -213,7 +196,7 @@ function weekView(v: StatsView): HTMLElement {
     bar.append(val);
     col.append(bar);
     plot.append(col);
-    initials.append(el("span", isToday ? "now" : "", INITIALS[weekdayIndex(d.date)]));
+    initials.append(el("span", isSel ? "sel" : "", INITIALS[weekdayIndex(d.date)]));
   }
   chart.append(plot, initials);
   card.append(chart);
@@ -225,7 +208,11 @@ function weekView(v: StatsView): HTMLElement {
 function dayView(v: StatsView): HTMLElement {
   const card = el("section", "stats-card");
   const n = v.sessions.length;
-  card.append(headline(duration(v.totalSecs), [`${n} ${n === 1 ? "session" : "sessions"}`]));
+  const head = el("p", "day-head");
+  head.append(el("span", "day-name", dayTitle(v.start)));
+  const extras = n === 0 ? [] : [duration(v.totalSecs), `${n} ${n === 1 ? "session" : "sessions"}`];
+  for (const x of extras) head.append(el("span", "extra", ` · ${x}`));
+  card.append(head);
 
   const line = el("div", "timeline");
   line.setAttribute("role", "img");
@@ -347,7 +334,7 @@ let renderedPeriod = "";
 
 function render() {
   updateTopBar();
-  const period = `${state.span}:${periodStart(state.span, state.anchor)}`;
+  const period = mondayOf(state.selected);
   const samePeriod = period === renderedPeriod;
   renderedPeriod = period;
   const active = document.activeElement as HTMLElement | null;
@@ -355,12 +342,12 @@ function render() {
   const mainScroll = main.scrollTop;
 
   const content: HTMLElement[] = [];
-  if (error && !view) {
+  if (error && !week) {
     content.push(el("p", "stats-empty", error));
-  } else if (view) {
-    content.push(view.span === "week" ? weekView(view) : dayView(view));
+  } else if (week && day) {
+    content.push(weekView(week), dayView(day));
     const patterns = el("div", "patterns");
-    patterns.append(busiestDays(view.patterns), bestTime(view.patterns));
+    patterns.append(busiestDays(week.patterns), bestTime(week.patterns));
     content.push(patterns);
   }
   body.replaceChildren(...content);
@@ -421,15 +408,9 @@ window.addEventListener(
   { passive: true },
 );
 
-// Rust emits this each time it shows the window; a date opens Day view on it.
+// Rust emits this each time it shows the window; a date selects that day.
 void listen<string | null>("stats-open", (e) => {
-  if (e.payload) {
-    state.span = "day";
-    state.anchor = e.payload;
-  } else {
-    state.span = "week";
-    state.anchor = localToday();
-  }
+  state.selected = e.payload ?? localToday();
   void load(true);
 });
 
