@@ -4,6 +4,7 @@ pub mod blocker;
 pub mod commands;
 pub mod dnd;
 pub mod format;
+pub mod panel_shape;
 pub mod runtime;
 pub mod session;
 pub mod settings;
@@ -20,6 +21,9 @@ use tauri::Manager;
 #[cfg(target_os = "macos")]
 fn configure_platform(app: &mut tauri::App) {
     app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+    if let Some(panel) = app.get_webview_window("panel") {
+        panel_shape::round(&panel);
+    }
 }
 
 #[cfg(not(target_os = "macos"))]
