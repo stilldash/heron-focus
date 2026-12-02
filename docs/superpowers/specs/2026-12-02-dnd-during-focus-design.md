@@ -69,8 +69,13 @@ the user one click to set up.
 - **Crash safety.** At launch, if `dnd-owned` exists and no session is running, Heron runs `off`
   and deletes the flag.
 - **Failures.** If the shortcut is missing or the run fails, Heron shows the toast "Do Not
-  Disturb didn't turn on" once and the session carries on. If the user deleted the shortcut,
-  Heron turns the setting off.
+  Disturb didn't turn on" once and the session carries on. If the setting is on but the
+  shortcut is gone, Heron opens the Add Shortcut sheet at session start and keeps the setting.
+- **Focus check (changed 2026-12-02).** macOS privacy protection blocks apps from reading
+  `~/Library/DoNotDisturb`, so Heron can't see the active Focus. The shortcut checks it itself
+  ("Get Current Focus"): for `on` it answers `busy` and changes nothing when a Focus is on, or
+  turns Do Not Disturb on and answers `on`. Every branch ends with "Stop and Output", which
+  avoids the "Allow … to output" prompt. Heron writes `dnd-owned` only on `on`.
 
 ## Left to the builder
 

@@ -121,9 +121,19 @@ pub async fn set_dnd_during_focus(app: AppHandle, enabled: bool, offer: bool) ->
         }
         return Ok(DndResult::NeedsShortcut);
     }
-    let mut settings = state.settings.lock().unwrap();
-    settings.dnd_during_focus = enabled;
-    settings.save(&state.dir).map_err(|e| e.to_string())?;
+    {
+        let mut settings = state.settings.lock().unwrap();
+        settings.dnd_during_focus = enabled;
+        settings.save(&state.dir).map_err(|e| e.to_string())?;
+    }
+    // Applies to a session that is already running, too.
+    if state.session.lock().unwrap().is_running() {
+        if enabled {
+            crate::dnd::begin(&app, &state.dir, true);
+        } else {
+            crate::dnd::end(&state.dir);
+        }
+    }
     Ok(if enabled {
         DndResult::On
     } else {
