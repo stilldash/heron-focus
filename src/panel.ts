@@ -140,7 +140,10 @@ const svg = (tag: string, attrs: Record<string, string | number>): SVGElement =>
 /** Seven quiet bars, today rightmost; the goal (if any) as a faint line. */
 function weekChart(): HTMLElement {
   const wrap = el("section", "week");
-  wrap.setAttribute("aria-label", "This week");
+  // A visible title, so the bars read as history rather than settings.
+  const title = el("h2", "week-title", "Last 7 days");
+  title.id = "week-title";
+  wrap.setAttribute("aria-labelledby", "week-title");
   const goalSecs = current.goalMinutes * 60;
   const max = Math.max(3600, goalSecs, ...current.week.map((d) => d.secs));
   const bars = el("div", "bars");
@@ -168,7 +171,7 @@ function weekChart(): HTMLElement {
     const initial = el("span", today ? "now" : "", d.initial);
     days.append(initial);
   });
-  wrap.append(bars, days);
+  wrap.append(title, bars, days);
   return wrap;
 }
 
