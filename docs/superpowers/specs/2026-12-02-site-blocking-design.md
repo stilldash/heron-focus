@@ -1,0 +1,139 @@
+# Site blocking during focus: design
+
+Status: draft for Aleksandr's approval, 2026-12-02.
+
+## Why
+Heron closes distracting apps during focus. A Windows user's feedback: for him, all the
+distractions are tabs in Chrome, so closing apps doesn't help. Closing the browser itself
+isn't an option either: the work is in the browser too. He asked for blocking specific web
+addresses. Aleksandr agreed it's worth building now, before the Apple Developer ID arrives.
+
+## Goals
+- A second list in Settings, **Sites to block during focus**, next to the apps list.
+- While a focus session runs, those sites don't open in any browser on the machine.
+- When the session ends by any path (Stop, countdown end, shortcut, update install, quit), the
+  block is lifted.
+- Works on Windows and macOS now. On macOS it uses a temporary elevation path until the
+  Developer ID helper exists. The rest of the code doesn't change when the helper arrives.
+- Linux is out of v1: the section is hidden there (`cfg`), since nobody can test it yet.
+
+## Non-goals (for now)
+- **Already open tabs** (Aleksandr's call): they aren't closed or reloaded. The block applies to
+  new loads; an open tab breaks when it reloads or its connection drops.
+- Browser extensions, a Network Extension content filter, the App Store.
+- A custom "blocked by Heron" page. The browser shows its own "can't reach this site".
+- Allow-lists, schedules, per-path blocking (`youtube.com/watch` vs `youtube.com`). Blocking works
+  on host names only.
+- A "hard mode" that can't be stopped. Stop always lifts the block, as Stop always lets apps
+  reopen today.
+
+## Anti-goals
+- **Never leave the hosts file broken or blocked after focus.** A crash, a force quit, a power
+  loss or a rejected prompt must not leave sites blocked for good. That would be worse than no
+  feature.
+- Never touch hosts lines Heron didn't write.
+- No prompt storm. At most one system permission prompt per focus session.
+
+## How it works
+- **Hosts file.** Heron adds one marked block:
+  ```
+  # >>> Heron Focus 7f3a (managed, removed when focus ends)
+  0.0.0.0 youtube.com
+  0.0.0.0 www.youtube.com
+  :: youtube.com
+  :: www.youtube.com
+  # <<< Heron Focus 7f3a
+  ```
+  `7f3a` is a per-session token, so one session's watcher never removes another session's block.
+  and removes exactly that block afterwards. Paths: `/etc/hosts` on macOS and Linux,
+  `%SystemRoot%\System32\drivers\etc\hosts` on Windows. Each entry is written for the bare
+  name, `www.` and `m.` (hosts has no wildcards, so other subdomains such as
+  `music.youtube.com` need their own entry, and the user can add them), for IPv4 (`0.0.0.0`) and IPv6 (`::`). Then the DNS cache is flushed:
+  - macOS: `dscacheutil -flushcache; killall -HUP mDNSResponder`;
+  - Windows: `ipconfig /flushdns`.
+- **Elevation, one prompt per session.** Hosts needs admin rights. At session start Heron runs
+  one small elevated script, which:
+  1. writes the block and flushes DNS;
+  2. stays alive as a watcher and removes the block (plus a flush) when either:
+     - a marker file in Heron's data dir is deleted (normal end of session), or
+     - the Heron process with the given PID is gone (crash, force quit).
+
+  So the end of a session needs no second prompt: Heron deletes the marker, and the watcher,
+  already elevated, cleans up.
+
+  How the prompt appears:
+  - Windows: the UAC dialog, via `ShellExecute` with the `runas` verb on a bundled PowerShell
+    script.
+  - macOS, for now: the system admin password / Touch ID dialog, via
+    `osascript -e 'do shell script "…" with administrator privileges'`.
+  - Later on macOS: a privileged helper registered once with `SMAppService`. It needs a Developer
+    ID signature. It replaces only this elevation step; then no prompt per session.
+- **Startup cleanup.** On launch, Heron looks for a Heron block in hosts. It acts only if the
+  watcher heartbeat is older than 10 s: a watcher that is still alive is about to clean up by
+  itself. Then Heron asks once to remove the block. If the user denies, Heron asks again at the
+  next launch or session start, since a session's elevated script also removes stale Heron
+  blocks before writing its own. This only happens after a power loss or a killed watcher, so a
+  prompt at login is acceptable.
+- **The session never waits for the prompt.** It starts at once (timer, stats, app closing),
+  and the block lands whenever permission is granted.
+- **Prompt rejected or elevation failed** (denied, script error). The session still starts, with apps closed as usual. A toast says
+  "Sites aren't blocked: permission was denied." For other failures, the toast says
+  "Sites aren't blocked" and the reason goes to the log. Heron doesn't retry during the session.
+- **Empty list.** No prompt and no hosts change at all. Users who don't use site blocking never
+  see the dialog.
+
+## Settings UI
+- A new section under the apps list, same native-Mac style:
+  - title **Sites to block during focus**;
+  - a muted line **"Your computer will ask for permission when focus starts."**;
+  - a list of rows, one per site, with a remove ×;
+  - an input with the placeholder `youtube.com` and an **Add** button (Enter also adds).
+- **Input normalization.** The input is turned into a bare host name:
+  - lower-cased, with the scheme, path, port, and a leading `www.` stripped;
+  - punycode for non-ASCII names.
+
+  Invalid input shows the existing inline error style: "That doesn't look like a website".
+  Duplicates are ignored.
+- **Changing the list mid-session.** The change applies from the next session. A muted line
+  "Applies from the next focus session" appears while one is running.
+
+## Data
+- `Settings.blocked_sites: Vec<String>` (host names); serde default empty, so old files load.
+- Command `set_blocked_sites(sites: Vec<String>)`, validated and normalized in Rust.
+
+## Constraints
+- No new runtime dependencies beyond what the elevation calls need on Windows (the `windows`
+  crate is already present).
+- **Pure functions, unit tested:**
+  - `normalize_site(input) -> Result<String>`;
+  - `render_block(sites) -> String`;
+  - `apply_block(hosts_text, sites) -> String` and `remove_block(hosts_text) -> String`. They
+    must keep everything outside the markers byte for byte, including CRLF on Windows and a
+    missing final newline.
+- **The elevated code must not be a privilege-escalation hole.** The app may sit in a
+  user-writable folder (per-user NSIS install, `~/Applications`). So:
+  - The script text is embedded in the binary and passed inline: PowerShell
+    `-EncodedCommand`, or a `sh -c` string. It is never read from a file on disk.
+  - Its only inputs are:
+    - the session token (hex);
+    - the PID;
+    - the marker path;
+    - the host list.
+  - The script itself validates every host against `^[a-z0-9.-]+$` and refuses anything else.
+    It builds the hosts lines itself and touches only Heron blocks.
+  - For `osascript`, the inline script is escaped by a tested quoting function.
+
+## Approaches considered
+1. **Hosts file with a one-prompt elevated watcher (chosen).** Works in every browser and is the
+   same code on all systems. Minus: it can't touch already open connections.
+2. Network Extension content filter (macOS) / WFP (Windows). Stronger, but needs native modules
+   and, on macOS, the Developer ID. Too heavy for now.
+3. Browser extension. The most precise, but it's a separate product per browser with store review.
+   It also misses other browsers.
+
+## Left to the builder
+- The exact watcher loop (poll interval ~2 s is fine) and script language (POSIX sh on
+  macOS/Linux, PowerShell on Windows).
+- How to detect "no watcher alive" at startup (a heartbeat file the watcher touches is one way).
+- Whether Chrome and Firefox with DNS-over-HTTPS still honour hosts. Verify by hand and write
+  the result into the PR. If one doesn't, document it, don't work around it in v1.
