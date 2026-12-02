@@ -188,6 +188,12 @@ button.start {
   gap: 4px;
   margin-top: 4px;
 }
+.week-title {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
 .bars {
   position: relative;
   display: flex;

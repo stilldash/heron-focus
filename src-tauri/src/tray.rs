@@ -158,7 +158,7 @@ fn toggle_panel(app: &AppHandle) {
     show_panel(app);
 }
 
-fn show_panel(app: &AppHandle) {
+pub fn show_panel(app: &AppHandle) {
     let Some(panel) = app.get_webview_window("panel") else {
         return;
     };

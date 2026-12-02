@@ -165,13 +165,30 @@ pub fn set_launch_at_login(app: AppHandle, state: State<'_, AppState>, enabled: 
     settings.save(&state.dir).map_err(|e| e.to_string())
 }
 
+/// Bring a window visibly to the front: hide the tray panel so it can't cover
+/// it, restore it if minimized, then focus it. Windows may refuse focus to a
+/// background app, so there the window is briefly made topmost, which always
+/// raises it, then put back.
+fn bring_to_front(app: &AppHandle, window: &tauri::WebviewWindow) -> Res<()> {
+    if let Some(panel) = app.get_webview_window("panel") {
+        let _ = panel.hide();
+    }
+    let _ = window.unminimize();
+    window.show().map_err(|e| e.to_string())?;
+    #[cfg(target_os = "windows")]
+    {
+        let _ = window.set_always_on_top(true);
+        let _ = window.set_always_on_top(false);
+    }
+    window.set_focus().map_err(|e| e.to_string())
+}
+
 /// Show and focus the settings window, telling its page to refresh.
 pub fn show_settings(app: &AppHandle) -> Res<()> {
     let window = app
         .get_webview_window("settings")
         .ok_or("settings window missing")?;
-    window.show().map_err(|e| e.to_string())?;
-    window.set_focus().map_err(|e| e.to_string())?;
+    bring_to_front(app, &window)?;
     window.emit("settings-shown", ()).map_err(|e| e.to_string())
 }
 
@@ -185,8 +202,7 @@ pub fn show_stats(app: &AppHandle, date: Option<NaiveDate>) -> Res<()> {
     let window = app
         .get_webview_window("stats")
         .ok_or("stats window missing")?;
-    window.show().map_err(|e| e.to_string())?;
-    window.set_focus().map_err(|e| e.to_string())?;
+    bring_to_front(app, &window)?;
     app.emit_to("stats", "stats-open", date)
         .map_err(|e| e.to_string())
 }
