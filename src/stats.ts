@@ -243,6 +243,8 @@ function dayView(v: StatsView): HTMLElement {
   const rows = v.sessions.map((s) => wallClockRange(v.start, s.fromSecs, s.toSecs));
   for (const r of rows) {
     const block = el("span", "tl-block");
+    const len = r.minutes < 1 ? "<1 min" : duration(r.minutes * 60);
+    block.title = `${r.from} – ${r.to} · ${len}`;
     block.style.left = `${(r.fromMinute / 1440) * 100}%`;
     block.style.width = `${(Math.max(0, r.toMinute - r.fromMinute) / 1440) * 100}%`;
     track.append(block);
@@ -257,16 +259,7 @@ function dayView(v: StatsView): HTMLElement {
   line.append(track, labels);
   card.append(line);
 
-  if (n === 0) {
-    card.append(el("p", "stats-empty", "No focus this day."));
-  } else {
-    const list = el("ul", "sessions");
-    for (const r of rows) {
-      const len = r.minutes < 1 ? "<1 min" : duration(r.minutes * 60);
-      list.append(el("li", "", `${r.from} – ${r.to} · ${len}`));
-    }
-    card.append(list);
-  }
+  if (n === 0) card.append(el("p", "stats-empty", "No focus this day."));
   return card;
 }
 

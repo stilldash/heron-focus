@@ -1186,19 +1186,6 @@ button.wk-col:active {
 .tl-labels span:last-child {
   transform: translateX(-100%);
 }
-ul.sessions {
-  list-style: none;
-  margin: 12px 0 0;
-  padding: 0;
-  font-variant-numeric: tabular-nums;
-}
-ul.sessions li {
-  padding: 5px 0;
-  border-bottom: 1px solid var(--line);
-}
-ul.sessions li:last-child {
-  border-bottom: none;
-}
 
 /* patterns */
 .patterns {
