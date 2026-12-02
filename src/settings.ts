@@ -1,4 +1,5 @@
 import "./style.css";
+import { followSystemAccent } from "./accent";
 import { listen } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
 import {
@@ -25,6 +26,8 @@ import {
   type CandidateApp,
   type Settings,
 } from "./api";
+
+followSystemAccent();
 
 const root = document.getElementById("app") as HTMLElement;
 
