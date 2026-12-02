@@ -1,6 +1,7 @@
 # Heron Focus: design
 
-Status: draft for approval · 2026-11-30
+Status: the original v1 design, approved 2026-11-30. Later features have their own
+specs in [docs/specs](specs): site blocking, the statistics window and Do Not Disturb.
 
 ## Intent
 
@@ -29,7 +30,8 @@ close only chosen apps + zero setup + free".
 
 ## Non-goals
 
-- Website blocking.
+- Website blocking. (Changed 2026-12-02: added as an opt-in feature, see
+  [specs/2026-12-02-site-blocking-design.md](specs/2026-12-02-site-blocking-design.md).)
 - Strict mode, lock-in, cooldowns or any friction to stop.
 - Accounts, sync, cloud, analytics.
 - Pomodoro cycles with automatic breaks (maybe later; not v1).
@@ -37,7 +39,8 @@ close only chosen apps + zero setup + free".
 ## Anti-goals (a failure even if it "works")
 
 - Losing the user's unsaved work. Apps are never force-killed.
-- Needing admin rights, a system extension or a browser extension.
+- Needing admin rights, a system extension or a browser extension. (Site blocking, which is
+  opt-in, asks for an administrator password once per session.)
 - A timer that nags: the tray stays quiet.
 
 ## Approaches considered

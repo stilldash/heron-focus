@@ -113,7 +113,7 @@ Heron Focus is a [Tauri](https://tauri.app) app: a small Rust core with a web UI
 - **Do Not Disturb.** macOS has no public API to switch Focus, so Heron runs a bundled,
   signed shortcut named *Heron Focus*.
 
-See [docs/design.md](docs/design.md) and [docs/superpowers/specs](docs/superpowers/specs)
+See [docs/design.md](docs/design.md) and [docs/specs](docs/specs)
 for the full design.
 
 ## Install
