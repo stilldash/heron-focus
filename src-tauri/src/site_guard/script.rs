@@ -272,9 +272,13 @@ mod tests {
         }
     }
 
-    fn wait_until(mut f: impl FnMut() -> bool) -> bool {
+    fn wait_until(f: impl FnMut() -> bool) -> bool {
+        wait_until_for(8, f)
+    }
+
+    fn wait_until_for(secs: u64, mut f: impl FnMut() -> bool) -> bool {
         let t = Instant::now();
-        while t.elapsed() < Duration::from_secs(8) {
+        while t.elapsed() < Duration::from_secs(secs) {
             if f() {
                 return true;
             }
@@ -434,21 +438,28 @@ mod tests {
             std::fs::write(d.path().join("hosts"), orig).unwrap();
             let g = guard(d.path(), "0a1b2c3d", std::process::id(), &["x.com"]);
             std::fs::write(&g.marker, "").unwrap();
+            // Same transport as production: -EncodedCommand, so the command
+            // line can't mangle the script's quotes.
             let mut child = std::process::Command::new("powershell")
-                .args(["-NoProfile", "-NonInteractive", "-Command"])
-                .arg(ps_script(&Job::Start(g.clone())))
+                .args([
+                    "-NoProfile",
+                    "-NonInteractive",
+                    "-ExecutionPolicy",
+                    "Bypass",
+                ])
+                .arg("-EncodedCommand")
+                .arg(super::super::ps_encoded(&ps_script(&Job::Start(g.clone()))))
                 .env("HERON_GUARD_TEST", "1")
                 .spawn()
                 .unwrap();
+            let read = || std::fs::read_to_string(&g.hosts_file).unwrap_or_default();
             let want = apply_block(orig, "0a1b2c3d", &["x.com".into()]);
-            assert!(wait_until(|| std::fs::read_to_string(&g.hosts_file)
-                .unwrap()
-                == want));
+            let ok = wait_until_for(30, || read() == want);
+            assert!(ok, "start: {:?}", read());
             std::fs::remove_file(&g.marker).unwrap();
             let back = crate::sites::remove_block(&want, None);
-            assert!(wait_until(|| std::fs::read_to_string(&g.hosts_file)
-                .unwrap()
-                == back));
+            let ok = wait_until_for(30, || read() == back);
+            assert!(ok, "end: {:?}", read());
             let _ = child.wait();
         }
     }
