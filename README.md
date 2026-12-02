@@ -96,7 +96,7 @@ don't load, and on macOS Do Not Disturb is on. Press **Stop** whenever you want.
 | No account              | ✓           | ✓           | ✓                   |         |
 | Linux                   | ✓           |             |                     | Chrome extension, sites only |
 
-<sub>Compared in December 2026 from each product's public pages.</sub>
+<sub>As of December 2026. Spotted something out of date? Open an issue.</sub>
 
 Heron is for people who want a nudge, not a cage: it puts the distraction one step
 further away and shows you how long you've been focused, but you can always stop.
