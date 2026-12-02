@@ -193,7 +193,7 @@ button.start {
   display: flex;
   gap: 6px;
   height: 34px;
-  margin-top: 10px;
+  margin-top: 11px;
 }
 .bars .col {
   position: relative;
@@ -204,7 +204,7 @@ button.start {
   height: 100%;
   padding: 0;
   border: 0;
-  border-radius: 0;
+  border-radius: 6px;
   background: none;
   cursor: pointer;
 }
@@ -219,7 +219,9 @@ button.start {
   left: 50%;
   bottom: 4px;
   transform: translateX(-50%);
-  font-size: 9px;
+  padding: 0 2px;
+  background: var(--bg);
+  font-size: 10px;
   line-height: 1;
   white-space: nowrap;
   color: var(--muted);

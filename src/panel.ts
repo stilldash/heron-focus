@@ -237,10 +237,13 @@ function footer(): HTMLElement {
   if (ring) {
     today.append(ring);
     const goal = minutesLabel(current.goalMinutes);
-    today.title =
+    today.setAttribute("role", "group");
+    today.setAttribute(
+      "aria-label",
       current.todaySecs >= current.goalMinutes * 60
         ? `Daily goal of ${goal} reached`
-        : `${minutesLabel(current.todaySecs / 60)} of ${goal} goal`;
+        : `${minutesLabel(current.todaySecs / 60)} of ${goal} goal`,
+    );
   }
   const m = /^Today:\s*(.*)$/.exec(current.today);
   if (m) today.append(el("span", "label", "Today"), el("span", "value", m[1]));
