@@ -33,6 +33,7 @@
         "height": 600,
         "resizable": false,
         "maximizable": false,
+        "minimizable": false,
         "visible": false
       },
       {

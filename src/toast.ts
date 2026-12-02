@@ -1,6 +1,9 @@
 import "./style.css";
+import { followSystemAccent } from "./accent";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+
+followSystemAccent();
 
 const HIDE_AFTER_MS = 2000;
 const el = document.getElementById("toast") as HTMLElement;

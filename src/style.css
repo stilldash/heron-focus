@@ -1,46 +1,61 @@
-/* Heron palette: warm off-white / charcoal from the app icon, one calm lake-teal accent. */
+/* Native-Mac palette: neutral system grays. The accent follows the macOS accent
+   setting (src/accent.ts sets the --accent* variables at runtime); Heron's own
+   steel blue below shows when that setting is Multicolor, and before the script runs. */
 :root {
   color-scheme: light dark;
-  --bg: #f4f2ec;
-  --surface: #fbfaf6;
-  --fg: #2c2c2a;
-  --muted: #7c796f;
-  --line: #e2ded3;
-  --hover: #ebe8e0;
-  --accent: #3e7c74;
-  --accent-hover: #356c65;
-  --accent-press: #2e5e58;
-  --accent-fg: #f8f7f2;
-  --accent-soft: #e1ebe7;
-  --accent-soft-hover: #d4e3de;
-  --accent-ink: #2f625b;
-  --ring: rgb(62 124 116 / 0.45);
-  --shadow: 0 1px 2px rgb(44 44 42 / 0.08);
-  --shadow-accent: 0 1px 2px rgb(46 94 88 / 0.25), inset 0 1px 0 rgb(255 255 255 / 0.12);
-  --toast-shadow: 0 4px 16px rgb(44 44 42 / 0.18);
+  --bg: #f1f1f2;
+  --surface: #ffffff;
+  --fg: #1d1d1f;
+  --muted: #5e5e63;
+  --line: #dcdce0;
+  --hover: #e8e8eb;
+  --accent: #3f6a8a;
+  --accent-hover: #395f7c;
+  --accent-press: #33556f;
+  --accent-fg: #ffffff;
+  --accent-soft: #e7ecf0;
+  --accent-soft-hover: #dae2e9;
+  --accent-ink: #3f6a8a;
+  --ring: rgb(63 106 138 / 0.45);
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.08);
+  --shadow-accent: 0 1px 2px rgb(0 0 0 / 0.18), inset 0 1px 0 rgb(255 255 255 / 0.12);
+  --toast-shadow: 0 4px 16px rgb(0 0 0 / 0.18);
   --knob: #ffffff;
   --radius: 10px;
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #1f1f1d;
-    --surface: #2a2a27;
-    --fg: #f1efe8;
-    --muted: #9a968b;
-    --line: #393834;
-    --hover: #33322f;
-    --accent: #7db8ad;
-    --accent-hover: #8cc3b9;
-    --accent-press: #6ca89d;
-    --accent-fg: #11231f;
-    --accent-soft: rgb(125 184 173 / 0.14);
-    --accent-soft-hover: rgb(125 184 173 / 0.22);
-    --accent-ink: #9fd0c6;
-    --ring: rgb(125 184 173 / 0.55);
+    --bg: #1c1c1e;
+    --surface: #2a2a2d;
+    --fg: #f2f2f4;
+    --muted: #9c9ca3;
+    --line: #3a3a3e;
+    --hover: #333336;
+    --accent: #8fb4d3;
+    --accent-hover: #9dbed9;
+    --accent-press: #81a2be;
+    --accent-fg: #10202c;
+    --accent-soft: rgb(143 180 211 / 0.14);
+    --accent-soft-hover: rgb(143 180 211 / 0.22);
+    --accent-ink: #8fb4d3;
+    --ring: rgb(143 180 211 / 0.55);
     --shadow: 0 1px 2px rgb(0 0 0 / 0.3);
     --shadow-accent: 0 1px 2px rgb(0 0 0 / 0.35), inset 0 1px 0 rgb(255 255 255 / 0.18);
     --toast-shadow: 0 4px 16px rgb(0 0 0 / 0.45);
-    --knob: #ebe8df;
+    --knob: #e5e5ea;
+  }
+}
+/* Increase contrast: darker secondary text and visible separators. */
+@media (prefers-contrast: more) {
+  :root {
+    --muted: #3a3a3e;
+    --line: #8e8e93;
+  }
+}
+@media (prefers-contrast: more) and (prefers-color-scheme: dark) {
+  :root {
+    --muted: #c7c7cc;
+    --line: #8e8e93;
   }
 }
 * {
@@ -140,7 +155,7 @@ header.brand {
 svg.heron {
   width: 16px;
   height: 16px;
-  color: var(--accent);
+  color: var(--accent-ink);
 }
 .wordmark {
   font-size: 12px;
@@ -519,10 +534,8 @@ button.link:hover {
 }
 .apps.pick li.sep {
   padding: 8px 12px 4px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
   color: var(--muted);
   background: var(--bg);
 }
@@ -649,10 +662,8 @@ button.link.inline {
 }
 .section-title {
   margin: 0 0 -4px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
   color: var(--muted);
 }
 .timer {

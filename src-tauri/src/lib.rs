@@ -1,3 +1,4 @@
+pub mod accent;
 pub mod apps;
 pub mod blocker;
 pub mod commands;
@@ -86,6 +87,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            accent::system_accent,
             commands::get_status,
             commands::start_session,
             commands::stop_session,
