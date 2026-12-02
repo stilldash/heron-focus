@@ -4,8 +4,10 @@
 //! The script text is generated here and passed inline; it is never read
 //! from disk, so a user-writable app folder can't be used to gain admin.
 
+mod elevate;
 mod script;
 
+pub use elevate::{applescript_quote, ps_encoded, run_elevated, ElevateError};
 pub use script::{ps_script, sh_script};
 
 use std::path::{Path, PathBuf};
