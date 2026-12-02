@@ -72,12 +72,14 @@ addresses. Aleksandr agreed it's worth building now, before the Apple Developer 
     `pkexec` is missing, it counts as a failure and shows the toast.
   - Later on macOS: a privileged helper registered once with `SMAppService`. It needs a Developer
     ID signature. It replaces only this elevation step; then no prompt per session.
-- **Startup cleanup.** On launch, Heron looks for a Heron block in hosts. It acts only if the
-  watcher heartbeat is older than 10 s: a watcher that is still alive is about to clean up by
-  itself. Then Heron asks once to remove the block. If the user denies, Heron asks again at the
-  next launch or session start, since a session's elevated script also removes stale Heron
-  blocks before writing its own. This only happens after a power loss or a killed watcher, so a
-  prompt at login is acceptable.
+- **Startup cleanup.** On launch, Heron deletes any markers a crash left, so old watchers stop.
+  It notes the tokens of the Heron blocks in hosts and waits 5 s for old watchers to clean up.
+  If any of those blocks remain, Heron asks once to remove exactly those tokens; a session
+  started meanwhile keeps its own block. If the user denies, Heron asks again at the next
+  launch or session start, since a session's elevated script also removes stale Heron blocks
+  before writing its own. This only happens after a power loss or a killed watcher, so a
+  prompt at login is acceptable. (Ruling after the final review: no heartbeat file. The
+  elevated side never writes into the user-writable app folder.)
 - **The session never waits for the prompt.** It starts at once (timer, stats, app closing),
   and the block lands whenever permission is granted.
 - **Prompt rejected or elevation failed** (denied, script error). The session still starts, with apps closed as usual. A toast says
@@ -138,6 +140,5 @@ addresses. Aleksandr agreed it's worth building now, before the Apple Developer 
 ## Left to the builder
 - The exact watcher loop (poll interval ~2 s is fine) and script language (POSIX sh on
   macOS/Linux, PowerShell on Windows).
-- How to detect "no watcher alive" at startup (a heartbeat file the watcher touches is one way).
 - Whether Chrome and Firefox with DNS-over-HTTPS still honour hosts. Verify by hand and write
   the result into the PR. If one doesn't, document it, don't work around it in v1.
