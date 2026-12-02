@@ -13,6 +13,7 @@ use tauri::AppHandle;
 
 pub const SHORTCUT_NAME: &str = "Heron Focus";
 const OWNED_FILE: &str = "dnd-owned";
+#[cfg(target_os = "macos")]
 const SHORTCUT_FILE: &str = "Heron Focus.shortcut";
 #[cfg(target_os = "macos")]
 static SHORTCUT: &[u8] = include_bytes!("../resources/Heron Focus.shortcut");
