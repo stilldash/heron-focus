@@ -7,6 +7,8 @@ pub mod runtime;
 pub mod session;
 pub mod settings;
 pub mod shortcut;
+pub mod site_guard;
+pub mod sites;
 pub mod stats;
 pub mod toast;
 pub mod tray;
@@ -78,7 +80,8 @@ pub fn run() {
         .setup(|app| {
             configure_platform(app);
             let dir = app.path().app_data_dir()?;
-            app.manage(runtime::init_state(dir)?);
+            app.manage(runtime::init_state(dir.clone())?);
+            site_guard::cleanup_leftovers(&dir);
             tray::init(app.handle())?;
             shortcut::init(app.handle());
             runtime::spawn_loop(app.handle().clone());
@@ -103,6 +106,7 @@ pub fn run() {
             commands::stop_session,
             commands::get_settings,
             commands::set_blocked,
+            commands::set_blocked_sites,
             commands::set_presets,
             commands::set_daily_goal,
             commands::set_shortcut,

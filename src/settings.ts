@@ -10,6 +10,8 @@ import {
   DEFAULT_SHORTCUT,
   formatShortcut,
   getSettings,
+  getStatus,
+  setBlockedSites,
   GOAL_MAX,
   heldModifiers,
   listCandidateApps,
@@ -33,6 +35,7 @@ const root = document.getElementById("app") as HTMLElement;
 
 let settings: Settings = {
   blocked: [],
+  blockedSites: [],
   launchAtLogin: false,
   onboardingDone: true,
   presets: [25, 50],
@@ -353,6 +356,74 @@ function blockedSection(): HTMLElement {
     ul.append(li);
   }
   section.append(ul);
+  return section;
+}
+
+// Sites to block during focus.
+let siteDraft = "";
+let siteMessage = "";
+let focusSiteInput = false;
+let sessionRunning = false;
+
+async function saveSites(next: string[], fromInput: boolean) {
+  rev++;
+  try {
+    settings.blockedSites = await setBlockedSites(next);
+    siteMessage = "";
+    if (fromInput) siteDraft = "";
+  } catch (e) {
+    siteMessage = errText(e);
+  }
+  focusSiteInput = fromInput;
+  render();
+}
+
+function sitesSection(): HTMLElement {
+  const section = el("section", "sites");
+  section.append(
+    el("h2", "section-title", "Sites to block during focus"),
+    el("p", "hint", "Your computer will ask for permission when focus starts."),
+  );
+  if (settings.blockedSites.length > 0) {
+    const ul = el("ul", "apps");
+    for (const site of settings.blockedSites) {
+      const li = el("li");
+      li.append(el("span", "name", site));
+      const x = button("×", "remove", () =>
+        void saveSites(settings.blockedSites.filter((s) => s !== site), false),
+      );
+      x.setAttribute("aria-label", `Remove ${site}`);
+      li.append(x);
+      ul.append(li);
+    }
+    section.append(ul);
+  }
+  const row = el("form", "site-add");
+  const input = el("input", "search");
+  input.type = "text";
+  input.placeholder = "youtube.com";
+  input.setAttribute("aria-label", "Website");
+  input.autocapitalize = "off";
+  input.spellcheck = false;
+  input.value = siteDraft;
+  input.addEventListener("input", () => {
+    siteDraft = input.value;
+  });
+  const add = el("button", "", "Add");
+  add.type = "submit";
+  row.append(input, add);
+  row.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const v = input.value.trim();
+    if (v) void saveSites([...settings.blockedSites, v], true);
+  });
+  section.append(row);
+  if (siteMessage) section.append(el("p", "error", siteMessage));
+  if (sessionRunning) section.append(el("p", "hint", "Applies from the next focus session"));
+  if (focusSiteInput) {
+    focusSiteInput = false;
+    requestAnimationFrame(() => input.focus());
+  }
   return section;
 }
 
@@ -737,6 +808,7 @@ function render() {
     actions.append(button("Add app…", "", () => void openPicker()));
     main.append(actions);
     if (message) main.append(el("p", "error", message));
+    main.append(sitesSection());
   }
   main.append(timerSection());
 
@@ -765,9 +837,14 @@ function render() {
 async function init() {
   const seen = rev;
   try {
-    const [loaded, shortcutProblem] = await Promise.all([getSettings(), shortcutError()]);
+    const [loaded, shortcutProblem, status] = await Promise.all([
+      getSettings(),
+      shortcutError(),
+      getStatus(),
+    ]);
     if (seen !== rev) return;
     settings = loaded;
+    sessionRunning = status.status.state === "running";
     if (loaded.shortcut) lastShortcut = loaded.shortcut;
     if (loaded.dailyGoalMinutes > 0) lastGoal = loaded.dailyGoalMinutes;
     timerMessage =
@@ -798,6 +875,7 @@ void listen("settings-shown", () => {
   picking = false;
   query = "";
   message = "";
+  siteMessage = "";
   void init();
 });
 

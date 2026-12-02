@@ -26,6 +26,8 @@ pub fn get_stats(state: State<'_, AppState>, anchor: NaiveDate, span: Span) -> R
 pub fn start(app: &AppHandle, mode: Mode) -> Res<()> {
     let state = app.state::<AppState>();
     runtime::start_now(&state, mode, Local::now())?;
+    let sites = state.settings.lock().unwrap().blocked_sites.clone();
+    crate::site_guard::begin(app, &state.dir, &sites);
     crate::tray::set_running(app, true);
     let _ = app.emit("status", runtime::payload_now(&state, Local::now()));
     Ok(())
@@ -78,6 +80,22 @@ pub fn set_blocked(state: State<'_, AppState>, apps: Vec<BlockedApp>) -> Res<()>
     let mut settings = state.settings.lock().unwrap();
     settings.set_blocked(apps);
     settings.save(&state.dir).map_err(|e| e.to_string())
+}
+
+/// Normalize, dedup and save; returns the stored list for the page to show.
+#[tauri::command]
+pub fn set_blocked_sites(state: State<'_, AppState>, sites: Vec<String>) -> Res<Vec<String>> {
+    let mut out: Vec<String> = Vec::with_capacity(sites.len());
+    for s in &sites {
+        let h = crate::sites::normalize_site(s)?;
+        if !out.contains(&h) {
+            out.push(h);
+        }
+    }
+    let mut settings = state.settings.lock().unwrap();
+    settings.blocked_sites = out.clone();
+    settings.save(&state.dir).map_err(|e| e.to_string())?;
+    Ok(out)
 }
 
 #[tauri::command]

@@ -96,6 +96,8 @@ export interface BlockedApp {
 }
 export interface Settings {
   blocked: BlockedApp[];
+  /** Host names blocked in the hosts file during focus. */
+  blockedSites: string[];
   launchAtLogin: boolean;
   onboardingDone: boolean;
   presets: [number, number];
@@ -112,6 +114,9 @@ export interface CandidateApp {
 
 export const getSettings = () => invoke<Settings>("get_settings");
 export const setBlocked = (apps: BlockedApp[]) => invoke<void>("set_blocked", { apps });
+/** Normalized and saved in Rust; resolves to the stored list. */
+export const setBlockedSites = (sites: string[]) =>
+  invoke<string[]>("set_blocked_sites", { sites });
 export const listCandidateApps = () => invoke<CandidateApp[]>("list_candidate_apps");
 export const appFromPath = (path: string) =>
   invoke<CandidateApp | null>("app_from_path", { path });
