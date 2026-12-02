@@ -7,6 +7,7 @@ pub mod runtime;
 pub mod session;
 pub mod settings;
 pub mod shortcut;
+pub mod site_guard;
 pub mod sites;
 pub mod stats;
 pub mod toast;
