@@ -36,6 +36,8 @@ pub struct Settings {
     pub blocked: Vec<BlockedApp>,
     /// Host names blocked in the hosts file during focus.
     pub blocked_sites: Vec<String>,
+    /// macOS: turn on Do Not Disturb during focus (via Heron's shortcut).
+    pub dnd_during_focus: bool,
     pub launch_at_login: bool,
     pub onboarding_done: bool,
     pub presets: [u32; 2],
@@ -48,6 +50,7 @@ impl Default for Settings {
         Self {
             blocked: Vec::new(),
             blocked_sites: Vec::new(),
+            dnd_during_focus: false,
             launch_at_login: false,
             onboarding_done: false,
             presets: DEFAULT_PRESETS,
@@ -155,6 +158,7 @@ mod tests {
         let s = Settings {
             blocked: vec![app("com.tinyspeck.slackmacgap", "Slack")],
             blocked_sites: vec!["youtube.com".into()],
+            dnd_during_focus: true,
             launch_at_login: true,
             onboarding_done: true,
             presets: [15, 90],
@@ -171,6 +175,7 @@ mod tests {
             "shortcut",
             "dailyGoalMinutes",
             "blockedSites",
+            "dndDuringFocus",
         ] {
             assert!(raw.contains(key), "{key} missing from {raw}");
         }

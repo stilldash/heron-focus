@@ -28,6 +28,8 @@ pub fn start(app: &AppHandle, mode: Mode) -> Res<()> {
     runtime::start_now(&state, mode, Local::now())?;
     let sites = state.settings.lock().unwrap().blocked_sites.clone();
     crate::site_guard::begin(app, &state.dir, &sites);
+    let dnd = state.settings.lock().unwrap().dnd_during_focus;
+    crate::dnd::begin(app, &state.dir, dnd);
     crate::tray::set_running(app, true);
     let _ = app.emit("status", runtime::payload_now(&state, Local::now()));
     Ok(())
@@ -96,6 +98,37 @@ pub fn set_blocked_sites(state: State<'_, AppState>, sites: Vec<String>) -> Res<
     settings.blocked_sites = out.clone();
     settings.save(&state.dir).map_err(|e| e.to_string())?;
     Ok(out)
+}
+
+/// What turning Do Not Disturb on led to.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DndResult {
+    On,
+    Off,
+    /// The shortcut isn't installed; the "Add Shortcut" sheet was opened.
+    NeedsShortcut,
+}
+
+/// Turning it on needs Heron's shortcut; without it, offer the shortcut and
+/// leave the setting off. `offer` false only checks (window regained focus).
+#[tauri::command]
+pub async fn set_dnd_during_focus(app: AppHandle, enabled: bool, offer: bool) -> Res<DndResult> {
+    let state = app.state::<AppState>();
+    if enabled && crate::dnd::installed_id().is_none() {
+        if offer {
+            crate::dnd::offer_install(&state.dir)?;
+        }
+        return Ok(DndResult::NeedsShortcut);
+    }
+    let mut settings = state.settings.lock().unwrap();
+    settings.dnd_during_focus = enabled;
+    settings.save(&state.dir).map_err(|e| e.to_string())?;
+    Ok(if enabled {
+        DndResult::On
+    } else {
+        DndResult::Off
+    })
 }
 
 #[tauri::command]

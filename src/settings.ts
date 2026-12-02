@@ -20,6 +20,7 @@ import {
   PRESET_MIN,
   setBlocked,
   setDailyGoal,
+  setDndDuringFocus,
   setLaunchAtLogin,
   setPresets,
   setShortcut,
@@ -41,6 +42,7 @@ let settings: Settings = {
   presets: [25, 50],
   shortcut: DEFAULT_SHORTCUT,
   dailyGoalMinutes: DEFAULT_GOAL,
+  dndDuringFocus: false,
 };
 /** Message under the timer card (presets, goal, shortcut). */
 let timerMessage = "";
@@ -427,6 +429,42 @@ function sitesSection(): HTMLElement {
   return section;
 }
 
+// Do Not Disturb during focus (macOS only).
+const isMac = navigator.userAgent.includes("Mac");
+/** The Add Shortcut sheet was opened; check again when the window is back. */
+let dndPending = false;
+let dndMessage = "";
+
+async function saveDnd(want: boolean, offer: boolean) {
+  rev++;
+  try {
+    const res = await setDndDuringFocus(want, offer);
+    settings.dndDuringFocus = res === "on";
+    dndPending = res === "needsShortcut";
+    dndMessage = dndPending ? "Add the shortcut in Shortcuts, then come back here." : "";
+  } catch (e) {
+    dndPending = false;
+    dndMessage = errText(e);
+  }
+  render();
+}
+
+function dndSection(): HTMLElement {
+  const section = el("section", "dnd");
+  const label = el("label", "dnd-toggle");
+  const box = el("input");
+  box.type = "checkbox";
+  box.checked = settings.dndDuringFocus;
+  box.addEventListener("change", () => void saveDnd(box.checked, true));
+  label.append(box, el("span", undefined, "Turn on Do Not Disturb during focus"));
+  section.append(
+    label,
+    el("p", "hint", "Also silences your iPhone if Focus is shared across devices."),
+  );
+  if (dndMessage) section.append(el("p", dndPending ? "hint" : "error", dndMessage));
+  return section;
+}
+
 function pickRow(entry: Entry): HTMLLIElement {
   const li = el("li", "pick-row");
   const row = el("button", "row");
@@ -809,6 +847,7 @@ function render() {
     main.append(actions);
     if (message) main.append(el("p", "error", message));
     main.append(sitesSection());
+    if (isMac) main.append(dndSection());
   }
   main.append(timerSection());
 
@@ -867,6 +906,9 @@ window.addEventListener(
   true,
 );
 window.addEventListener("keyup", onRecordKeyUp, true);
+window.addEventListener("focus", () => {
+  if (dndPending) void saveDnd(true, false);
+});
 window.addEventListener("blur", stopRecording);
 
 // The window is hidden and reused: Rust emits this each time it shows it.
