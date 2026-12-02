@@ -130,9 +130,11 @@ fn worker() -> &'static Mutex<Sender<Job>> {
                         let res = match installed_id() {
                             Some(id) => run(&dir, &id, true),
                             None => {
-                                // The user deleted the shortcut: stop trying.
-                                turn_setting_off(&app);
-                                Err("the Heron Focus shortcut is missing".to_string())
+                                // Setting on but shortcut gone: offer it again.
+                                if let Err(e) = offer_install(&dir) {
+                                    eprintln!("heron: offering the shortcut: {e}");
+                                }
+                                Ok("busy".to_string())
                             }
                         };
                         match res {
@@ -167,16 +169,6 @@ fn worker() -> &'static Mutex<Sender<Job>> {
         });
         Mutex::new(tx)
     })
-}
-
-fn turn_setting_off(app: &AppHandle) {
-    use tauri::Manager;
-    let state = app.state::<crate::runtime::AppState>();
-    let mut settings = state.settings.lock().unwrap();
-    settings.dnd_during_focus = false;
-    if let Err(e) = settings.save(&state.dir) {
-        eprintln!("heron: saving settings: {e}");
-    }
 }
 
 fn send(job: Job) {
