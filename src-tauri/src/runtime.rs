@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use chrono::{DateTime, Local};
+use chrono::{DateTime, Local, NaiveDate};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -15,7 +15,7 @@ use crate::blocker::{Closed, Enforcer, ProcessControl};
 use crate::format::{day_label, minutes_label, toast_text, total_label};
 use crate::session::{EndReason, Mode, Session, SessionManager, Status};
 use crate::settings::{Settings, PRESET_RANGE};
-use crate::stats::{self, Stats};
+use crate::stats::{self, Span, Stats, StatsView};
 
 #[cfg(target_os = "linux")]
 pub type PlatformControl = crate::blocker::linux::LinuxControl;
@@ -63,9 +63,11 @@ pub struct StatusPayload {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DayTotal {
+    /// Local calendar day, serialized as "YYYY-MM-DD".
+    pub date: NaiveDate,
     /// One-letter weekday, e.g. "M".
     pub initial: String,
-    /// Tooltip, e.g. "Mon 30 Nov · 1 h 20 min".
+    /// Accessible label (aria-label), e.g. "Mon 30 Nov · 1 h 20 min".
     pub label: String,
     pub secs: u64,
 }
@@ -90,6 +92,26 @@ pub struct StepOutput {
 pub fn payload_now(state: &AppState, now: DateTime<Local>) -> StatusPayload {
     let status = state.session.lock().unwrap().status(now);
     payload_for(state, status, now)
+}
+
+/// Statistics for the Statistics window; locks are taken one at a time.
+pub fn stats_now(
+    state: &AppState,
+    anchor: NaiveDate,
+    span: Span,
+    now: DateTime<Local>,
+) -> StatsView {
+    let status = state.session.lock().unwrap().status(now);
+    let running = match &status {
+        Status::Running(r) => Some(r),
+        Status::Idle => None,
+    };
+    let goal_minutes = state.settings.lock().unwrap().daily_goal_minutes;
+    state
+        .stats
+        .lock()
+        .unwrap()
+        .view(anchor, span, now, running, goal_minutes)
 }
 
 fn payload_for(state: &AppState, status: Status, now: DateTime<Local>) -> StatusPayload {
@@ -125,6 +147,7 @@ fn week_days(totals: &[Duration; 7], now: DateTime<Local>) -> Vec<DayTotal> {
                 day.format("%a %-d %b").to_string()
             };
             DayTotal {
+                date: day,
                 initial: day.format("%a").to_string().chars().take(1).collect(),
                 label: format!("{name} · {}", day_label(*d)),
                 secs: d.as_secs(),
@@ -622,5 +645,14 @@ mod tests {
         assert_eq!(p.week[6].initial, "T");
         assert_eq!(p.week[5].initial, "M");
         assert_eq!(p.week[5].label, "Mon 30 Nov · 0 min");
+    }
+
+    #[test]
+    fn week_days_carry_dates() {
+        let (_tmp, state, ..) = fixture();
+        let now = t0() + CD::minutes(30);
+        let p = payload_now(&state, now);
+        assert_eq!(p.week.last().unwrap().date, now.date_naive());
+        assert_eq!(p.week[0].date, now.date_naive() - chrono::Days::new(6));
     }
 }

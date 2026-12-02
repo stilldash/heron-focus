@@ -18,6 +18,7 @@ export default defineConfig({
       input: {
         panel: resolve(import.meta.dirname, "panel.html"),
         settings: resolve(import.meta.dirname, "settings.html"),
+        stats: resolve(import.meta.dirname, "stats.html"),
         toast: resolve(import.meta.dirname, "toast.html"),
       },
     },

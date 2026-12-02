@@ -57,6 +57,12 @@ pub fn run() {
                     tray::panel_blurred(window.app_handle());
                 }
             }
+            if window.label() == "stats" {
+                if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
             if window.label() == "settings" {
                 if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                     api.prevent_close();
@@ -103,6 +109,9 @@ pub fn run() {
             commands::app_icon,
             commands::set_launch_at_login,
             commands::open_settings,
+            commands::get_stats,
+            commands::open_stats,
+            commands::close_stats,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Heron Focus");
