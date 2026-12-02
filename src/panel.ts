@@ -1,4 +1,5 @@
 import "./style.css";
+import { followSystemAccent } from "./accent";
 import {
   clock,
   getStatus,
@@ -9,6 +10,8 @@ import {
   stopSession,
   type StatusPayload,
 } from "./api";
+
+followSystemAccent();
 
 const app = document.getElementById("app") as HTMLElement;
 
