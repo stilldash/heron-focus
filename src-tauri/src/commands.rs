@@ -1,6 +1,6 @@
 //! Tauri commands called by the panel and settings UI.
 
-use chrono::Local;
+use chrono::{Local, NaiveDate};
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_autostart::ManagerExt;
 
@@ -8,12 +8,18 @@ use crate::apps::{self, CandidateApp};
 use crate::runtime::{self, AppState, StatusPayload};
 use crate::session::Mode;
 use crate::settings::{check_goal, check_presets, BlockedApp, Settings};
+use crate::stats::{Span, StatsView};
 
 type Res<T> = Result<T, String>;
 
 #[tauri::command]
 pub fn get_status(state: State<'_, AppState>) -> Res<StatusPayload> {
     Ok(runtime::payload_now(&state, Local::now()))
+}
+
+#[tauri::command]
+pub fn get_stats(state: State<'_, AppState>, anchor: NaiveDate, span: Span) -> Res<StatsView> {
+    Ok(runtime::stats_now(&state, anchor, span, Local::now()))
 }
 
 /// Shared by the command and the tray menu.
@@ -172,6 +178,30 @@ pub fn show_settings(app: &AppHandle) -> Res<()> {
 #[tauri::command]
 pub fn open_settings(app: AppHandle) -> Res<()> {
     show_settings(&app)
+}
+
+/// Show and focus the statistics window, optionally on a given day.
+pub fn show_stats(app: &AppHandle, date: Option<NaiveDate>) -> Res<()> {
+    let window = app
+        .get_webview_window("stats")
+        .ok_or("stats window missing")?;
+    window.show().map_err(|e| e.to_string())?;
+    window.set_focus().map_err(|e| e.to_string())?;
+    app.emit_to("stats", "stats-open", date)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn open_stats(app: AppHandle, date: Option<NaiveDate>) -> Res<()> {
+    show_stats(&app, date)
+}
+
+#[tauri::command]
+pub fn close_stats(app: AppHandle) -> Res<()> {
+    let window = app
+        .get_webview_window("stats")
+        .ok_or("stats window missing")?;
+    window.hide().map_err(|e| e.to_string())
 }
 
 /// Why "open at login" can't point at this copy of the app, if it can't.
