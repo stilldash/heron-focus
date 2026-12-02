@@ -166,6 +166,7 @@ pub fn show_panel(app: &AppHandle) {
     let _ = panel.as_ref().window().move_window(PANEL_POSITION);
     let _ = panel.show();
     let _ = panel.set_focus();
+    crate::panel_shape::refresh_shadow(&panel);
 }
 
 /// Called from the window-event hook when the panel loses focus.
