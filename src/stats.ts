@@ -201,7 +201,11 @@ function weekView(v: StatsView): HTMLElement {
     col.disabled = future;
     col.dataset.key = `bar-${d.date}`;
     col.setAttribute("aria-label", `${longDay(d.date)}, ${spokenDuration(d.secs)}`);
-    col.addEventListener("click", () => show("day", d.date));
+    col.addEventListener("click", () => {
+      show("day", d.date);
+      // The bar is replaced by the re-render; keep keyboard focus in the toolbar.
+      segButtons[0].b.focus();
+    });
     const val = el("span", "wk-val", shortHours(d.secs));
     val.setAttribute("aria-hidden", "true");
     const bar = el("span", d.secs >= 60 ? "wk-bar" : "wk-bar zero");
@@ -356,7 +360,6 @@ function render() {
   const active = document.activeElement as HTMLElement | null;
   const focusKey = active && body.contains(active) ? active.dataset.key : undefined;
   const mainScroll = main.scrollTop;
-  const listScroll = body.querySelector("ul.sessions")?.scrollTop ?? 0;
 
   const content: HTMLElement[] = [];
   if (error && !view) {
@@ -375,11 +378,7 @@ function render() {
   }
   fade = false;
 
-  if (samePeriod) {
-    main.scrollTop = mainScroll;
-    const list = body.querySelector("ul.sessions");
-    if (list) list.scrollTop = listScroll;
-  }
+  main.scrollTop = samePeriod ? mainScroll : 0;
   if (focusKey) {
     const again = body.querySelector<HTMLElement>(`[data-key="${focusKey}"]`);
     if (again && !again.hasAttribute("disabled")) again.focus();
@@ -434,6 +433,9 @@ void listen<string | null>("stats-open", (e) => {
   if (e.payload) {
     state.span = "day";
     state.anchor = e.payload;
+  } else {
+    state.span = "week";
+    state.anchor = localToday();
   }
   void load(true);
 });

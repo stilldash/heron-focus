@@ -18,7 +18,7 @@ export interface DayTotal {
   date: string;
   /** One-letter weekday, e.g. "M". */
   initial: string;
-  /** Tooltip, e.g. "Mon 30 Nov · 1 h 20 min". */
+  /** Accessible label (aria-label), e.g. "Mon 30 Nov · 1 h 20 min". */
   label: string;
   secs: number;
 }

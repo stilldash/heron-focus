@@ -67,7 +67,7 @@ pub struct DayTotal {
     pub date: NaiveDate,
     /// One-letter weekday, e.g. "M".
     pub initial: String,
-    /// Tooltip, e.g. "Mon 30 Nov · 1 h 20 min".
+    /// Accessible label (aria-label), e.g. "Mon 30 Nov · 1 h 20 min".
     pub label: String,
     pub secs: u64,
 }
