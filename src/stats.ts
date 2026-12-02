@@ -6,6 +6,7 @@ import {
   addDays,
   clockOfDay,
   dayTitle,
+  wallClockRange,
   duration,
   localToday,
   longDay,
@@ -77,6 +78,7 @@ async function load(animate = false) {
     error = typeof e === "string" ? e : e instanceof Error ? e.message : String(e);
   }
   render();
+  if (animate) announce();
 }
 
 function step(dir: -1 | 1) {
@@ -93,35 +95,60 @@ function show(span: Span, anchor = state.anchor) {
   void load(true);
 }
 
-/* ---------- top bar ---------- */
+/* ---------- shell: built once, updated in place ---------- */
 
-function topBar(): HTMLElement {
+const main = el("main", "stats");
+const segButtons = (["day", "week"] as const).map((span) => {
+  const b = button(span === "day" ? "Day" : "Week", "seg", () => show(span));
+  b.dataset.key = `seg-${span}`;
+  return { span, b };
+});
+const prevBtn = button("‹", "nav", () => step(-1));
+prevBtn.dataset.key = "prev";
+const nextBtn = button("›", "nav", () => step(1));
+nextBtn.dataset.key = "next";
+const titleEl = el("h1", "period");
+/** Persistent live region: announces the new period on navigation only. */
+const live = el("div", "visually-hidden");
+live.setAttribute("aria-live", "polite");
+live.setAttribute("aria-atomic", "true");
+const body = el("div", "stats-body");
+{
   const bar = el("header", "stats-top");
   const seg = el("div", "segmented");
   seg.setAttribute("role", "group");
   seg.setAttribute("aria-label", "Period");
-  for (const [span, label] of [
-    ["day", "Day"],
-    ["week", "Week"],
-  ] as const) {
-    const b = button(label, state.span === span ? "seg on" : "seg", () => show(span));
-    b.setAttribute("aria-pressed", String(state.span === span));
-    seg.append(b);
-  }
-
+  seg.append(...segButtons.map((x) => x.b));
   const nav = el("div", "period-nav");
-  const prev = button("‹", "nav", () => step(-1));
-  prev.setAttribute("aria-label", state.span === "week" ? "Previous week" : "Previous day");
-  const next = button("›", "nav", () => step(1));
-  next.setAttribute("aria-label", state.span === "week" ? "Next week" : "Next day");
-  next.disabled = atLatest();
-  const start = periodStart(state.span, state.anchor);
-  const title = el("h1", "period", state.span === "week" ? weekTitle(start) : dayTitle(start));
-  title.setAttribute("aria-live", "polite");
-  nav.append(prev, next, title);
-
+  nav.append(prevBtn, nextBtn, titleEl);
   bar.append(seg, nav);
-  return bar;
+  main.append(bar, live, body);
+  root.replaceChildren(main);
+}
+
+function periodTitle(): string {
+  const start = periodStart(state.span, state.anchor);
+  return state.span === "week" ? weekTitle(start) : dayTitle(start);
+}
+
+function updateTopBar() {
+  for (const { span, b } of segButtons) {
+    b.classList.toggle("on", state.span === span);
+    b.setAttribute("aria-pressed", String(state.span === span));
+  }
+  const week = state.span === "week";
+  prevBtn.setAttribute("aria-label", week ? "Previous week" : "Previous day");
+  nextBtn.setAttribute("aria-label", week ? "Next week" : "Next day");
+  const wasFocused = document.activeElement === nextBtn;
+  nextBtn.disabled = atLatest();
+  if (wasFocused && nextBtn.disabled) prevBtn.focus();
+  titleEl.textContent = periodTitle();
+}
+
+function announce() {
+  const v = view;
+  const total = v ? `, ${spokenDuration(v.totalSecs)}` : "";
+  live.textContent = `${state.span === "week" ? "Week of" : ""} ${periodTitle()}${total}`.trim();
 }
 
 /* ---------- headline ---------- */
@@ -172,6 +199,7 @@ function weekView(v: StatsView): HTMLElement {
     const col = el("button", isToday ? "wk-col now" : "wk-col");
     col.type = "button";
     col.disabled = future;
+    col.dataset.key = `bar-${d.date}`;
     col.setAttribute("aria-label", `${longDay(d.date)}, ${spokenDuration(d.secs)}`);
     col.addEventListener("click", () => show("day", d.date));
     const val = el("span", "wk-val", shortHours(d.secs));
@@ -207,10 +235,12 @@ function dayView(v: StatsView): HTMLElement {
     tick.style.left = `${(h / 24) * 100}%`;
     track.append(tick);
   }
-  for (const s of v.sessions) {
+  // Blocks sit at wall-clock positions, like the 00:00…24:00 labels.
+  const rows = v.sessions.map((s) => wallClockRange(v.start, s.fromSecs, s.toSecs));
+  for (const r of rows) {
     const block = el("span", "tl-block");
-    block.style.left = `${(s.fromSecs / 86400) * 100}%`;
-    block.style.width = `${((s.toSecs - s.fromSecs) / 86400) * 100}%`;
+    block.style.left = `${(r.fromMinute / 1440) * 100}%`;
+    block.style.width = `${(Math.max(0, r.toMinute - r.fromMinute) / 1440) * 100}%`;
     track.append(block);
   }
   const labels = el("div", "tl-labels");
@@ -227,10 +257,9 @@ function dayView(v: StatsView): HTMLElement {
     card.append(el("p", "stats-empty", "No focus this day."));
   } else {
     const list = el("ul", "sessions");
-    for (const s of v.sessions) {
-      const secs = s.toSecs - s.fromSecs;
-      const len = secs < 60 ? "<1 min" : duration(secs);
-      list.append(el("li", "", `${clockOfDay(s.fromSecs)} – ${clockOfDay(s.toSecs)} · ${len}`));
+    for (const r of rows) {
+      const len = r.minutes < 1 ? "<1 min" : duration(r.minutes * 60);
+      list.append(el("li", "", `${r.from} – ${r.to} · ${len}`));
     }
     card.append(list);
   }
@@ -316,29 +345,44 @@ function bestTime(p: Patterns | null): HTMLElement {
 
 /* ---------- render ---------- */
 
+/** Period shown by the last render; scroll is kept while it stays the same. */
+let renderedPeriod = "";
+
 function render() {
-  const main = el("main", "stats");
-  main.append(topBar());
-  const body = el("div", fade ? "stats-body fade" : "stats-body");
-  fade = false;
+  updateTopBar();
+  const period = `${state.span}:${periodStart(state.span, state.anchor)}`;
+  const samePeriod = period === renderedPeriod;
+  renderedPeriod = period;
+  const active = document.activeElement as HTMLElement | null;
+  const focusKey = active && body.contains(active) ? active.dataset.key : undefined;
+  const mainScroll = main.scrollTop;
+  const listScroll = body.querySelector("ul.sessions")?.scrollTop ?? 0;
+
+  const content: HTMLElement[] = [];
   if (error && !view) {
-    body.append(el("p", "stats-empty", error));
+    content.push(el("p", "stats-empty", error));
   } else if (view) {
-    body.append(view.span === "week" ? weekView(view) : dayView(view));
+    content.push(view.span === "week" ? weekView(view) : dayView(view));
     const patterns = el("div", "patterns");
     patterns.append(busiestDays(view.patterns), bestTime(view.patterns));
-    body.append(patterns);
+    content.push(patterns);
   }
-  main.append(body);
-  // Keep keyboard focus on the same control across re-renders.
-  const focused = document.activeElement as HTMLElement | null;
-  const key = focused?.getAttribute("aria-label") ?? focused?.textContent ?? null;
-  root.replaceChildren(main);
-  if (focused && focused !== document.body && key) {
-    const again = [...root.querySelectorAll<HTMLElement>("button")].find(
-      (b) => (b.getAttribute("aria-label") ?? b.textContent) === key && !b.hasAttribute("disabled"),
-    );
-    again?.focus();
+  body.replaceChildren(...content);
+  if (fade) {
+    body.classList.remove("fade");
+    void body.offsetWidth; // restart the animation
+    body.classList.add("fade");
+  }
+  fade = false;
+
+  if (samePeriod) {
+    main.scrollTop = mainScroll;
+    const list = body.querySelector("ul.sessions");
+    if (list) list.scrollTop = listScroll;
+  }
+  if (focusKey) {
+    const again = body.querySelector<HTMLElement>(`[data-key="${focusKey}"]`);
+    if (again && !again.hasAttribute("disabled")) again.focus();
   }
 }
 
@@ -373,6 +417,8 @@ window.addEventListener(
       wheelSum = 0;
     }, 400);
     if (wheelLocked) return;
+    // Only horizontal swipes: a vertical scroll never flips the period.
+    if (Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
     wheelSum += e.deltaX;
     if (Math.abs(wheelSum) >= 60) {
       step(wheelSum > 0 ? 1 : -1);

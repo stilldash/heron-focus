@@ -116,3 +116,40 @@ export function dayTitle(iso: string): string {
 export function longDay(iso: string): string {
   return `${WEEKDAYS[weekdayIndex(iso)]} ${day(iso)} ${month(iso)}`;
 }
+
+export interface WallRange {
+  /** Local wall-clock times, e.g. "10:05"; the next midnight is "24:00". */
+  from: string;
+  to: string;
+  /** Wall-clock minute of the day, 0…1440, for placing on a 24 h axis. */
+  fromMinute: number;
+  toMinute: number;
+  /** Real minutes between the two shown (floored) times, so the label agrees with the range. */
+  minutes: number;
+}
+
+/**
+ * An interval given as real seconds since local midnight of `dateIso`
+ * (as Rust sends it) turned into local wall-clock times. On a DST day the
+ * offsets are not wall-clock times, so go through a real instant.
+ */
+export function wallClockRange(dateIso: string, fromSecs: number, toSecs: number): WallRange {
+  const [y, m, d] = dateIso.split("-").map(Number);
+  const midnight = new Date(y, m - 1, d).getTime();
+  const at = (secs: number) => {
+    const absMinute = Math.floor((midnight + secs * 1000) / 60000);
+    const t = new Date(absMinute * 60000);
+    const sameDay = t.getFullYear() === y && t.getMonth() === m - 1 && t.getDate() === d;
+    const minute = sameDay ? t.getHours() * 60 + t.getMinutes() : 1440;
+    return { absMinute, minute, label: clockOfDay(minute * 60) };
+  };
+  const a = at(fromSecs);
+  const b = at(toSecs);
+  return {
+    from: a.label,
+    to: b.label,
+    fromMinute: a.minute,
+    toMinute: b.minute,
+    minutes: b.absMinute - a.absMinute,
+  };
+}
