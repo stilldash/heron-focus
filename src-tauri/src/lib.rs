@@ -15,6 +15,7 @@ pub mod stats;
 pub mod toast;
 pub mod tray;
 pub mod updater;
+pub mod windows;
 
 use tauri::Manager;
 
@@ -29,9 +30,10 @@ fn configure_platform(app: &mut tauri::App) {
 #[cfg(not(target_os = "macos"))]
 fn configure_platform(_app: &mut tauri::App) {}
 
-/// First close of the settings window completes onboarding and opens the tray
-/// panel, so a new user sees where focus starts (Settings has no Start button).
-fn finish_onboarding(app: &tauri::AppHandle) {
+/// First close of Settings (the settings window, or the tabbed window on
+/// Windows and Linux) completes onboarding and opens the tray panel, so a new
+/// user sees where focus starts (Settings has no Start button).
+pub(crate) fn finish_onboarding(app: &tauri::AppHandle) {
     let state = app.state::<runtime::AppState>();
     let mut settings = state.settings.lock().unwrap();
     if settings.onboarding_done {
@@ -68,22 +70,20 @@ pub fn run() {
                     tray::panel_blurred(window.app_handle());
                 }
             }
-            if window.label() == "stats" {
+            // Statistics and Settings hide on close and are reused.
+            if let Some(finishes) = windows::hides_on_close(window.label()) {
                 if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                     api.prevent_close();
                     let _ = window.hide();
-                }
-            }
-            if window.label() == "settings" {
-                if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                    api.prevent_close();
-                    let _ = window.hide();
-                    finish_onboarding(window.app_handle());
+                    if finishes {
+                        finish_onboarding(window.app_handle());
+                    }
                 }
             }
         })
         .setup(|app| {
             configure_platform(app);
+            windows::create(app)?;
             let dir = app.path().app_data_dir()?;
             app.manage(runtime::init_state(dir.clone())?);
             site_guard::cleanup_leftovers(&dir);

@@ -62,7 +62,8 @@ don't load, and on macOS Do Not Disturb is on. Press **Stop** whenever you want.
 - **Today and this week in the panel.** Today's total with a thin daily-goal ring (3 hours
   by default, set it to 0 to turn it off) and seven small bars for the last seven days.
 - **A statistics window.** Your week against the goal, each day's sessions on a timeline,
-  your busiest days and the hours you focus best.
+  your busiest days and the hours you focus best. On macOS, Statistics and Settings are two
+  windows; on Windows and Linux they are two tabs of one Heron window.
 - **Private.** No account, no cloud, no telemetry. Your data stays on your computer.
 
 <table align="center">
