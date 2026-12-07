@@ -119,12 +119,13 @@ export const setBlocked = (apps: BlockedApp[]) => invoke<void>("set_blocked", { 
 /** Normalized and saved in Rust; resolves to the stored list. */
 export const setBlockedSites = (sites: string[]) =>
   invoke<string[]>("set_blocked_sites", { sites });
-/** "needsShortcut": the Heron Focus shortcut isn't added yet; with `offer`,
- *  the system's Add Shortcut sheet was opened and the setting stays off. */
-/** The site helper is installed: sessions block sites without a dialog. */
-export const getSiteHelper = () => invoke<boolean>("get_site_helper");
+/** Offer "Allow…": the site helper can run here but isn't installed (or is
+ *  older than this build's). */
+export const siteHelperOffer = () => invoke<boolean>("site_helper_offer");
 /** One system dialog; false when the user declines. */
 export const installSiteHelper = () => invoke<boolean>("install_site_helper");
+/** "needsShortcut": the Heron Focus shortcut isn't added yet; with `offer`,
+ *  the system's Add Shortcut sheet was opened and the setting stays off. */
 export const setDndDuringFocus = (enabled: boolean, offer: boolean) =>
   invoke<"on" | "off" | "needsShortcut">("set_dnd_during_focus", { enabled, offer });
 export const listCandidateApps = () => invoke<CandidateApp[]>("list_candidate_apps");

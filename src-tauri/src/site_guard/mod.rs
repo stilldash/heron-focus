@@ -67,18 +67,23 @@ pub fn begin(app: &AppHandle, dir: &Path, sites: &[String]) {
     }
     let token = crate::sites::new_token();
     let marker = marker_path(dir, &token);
-    if let Err(e) = std::fs::write(&marker, "") {
+    let hosts = crate::sites::host_names(sites);
+    // The marker keeps this session's hosts, for a handover to the helper
+    // installed mid-session (`install_helper`).
+    if let Err(e) = std::fs::write(&marker, hosts.join("\n")) {
         eprintln!("heron: site guard marker: {e}");
         return;
     }
-    let hosts = crate::sites::host_names(sites);
     let pid = std::process::id();
-    if helper::installed() {
-        match helper::write_request(&helper::spool_dir(), &token, pid, &hosts) {
-            Ok(()) => return,
-            // Fall back to the per-session dialog rather than not blocking.
-            Err(e) => eprintln!("heron: site helper request: {e}"),
+    let installed = helper::installed_version(&helper::version_file());
+    if helper::route(installed) == helper::Route::Helper {
+        // Never the watcher next to a helper: the helper would strip its block.
+        if let Err(e) = helper::write_request(&helper::spool_dir(), &token, pid, &hosts) {
+            eprintln!("heron: site helper request: {e}");
+            let _ = std::fs::remove_file(&marker);
+            crate::toast::show(app, "Sites aren't blocked".to_string(), false);
         }
+        return;
     }
     let guard = Guard {
         token,
@@ -113,8 +118,11 @@ pub fn end(dir: &Path) {
 
 fn end_in(dir: &Path, spool: &Path) {
     for token in marker_tokens(dir) {
-        helper::remove_request(spool, &token);
-        let _ = std::fs::remove_file(marker_path(dir, &token));
+        // A request that couldn't be deleted keeps its marker, so the next
+        // end (or launch) tries again.
+        if helper::remove_request(spool, &token) {
+            let _ = std::fs::remove_file(marker_path(dir, &token));
+        }
     }
 }
 
@@ -136,7 +144,7 @@ fn marker_tokens(dir: &Path) -> Vec<String> {
 /// Install the helper with one system dialog. `Ok(false)`: the user said
 /// no. Blocking; call it off the main thread. A session running on the
 /// per-session watcher is handed over to the helper, so its block stays.
-pub fn install_helper(dir: &Path, sites: &[String]) -> Result<bool, String> {
+pub fn install_helper(dir: &Path) -> Result<bool, String> {
     use std::sync::atomic::{AtomicBool, Ordering};
     static ASKING: AtomicBool = AtomicBool::new(false);
     if ASKING.swap(true, Ordering::SeqCst) {
@@ -152,13 +160,26 @@ pub fn install_helper(dir: &Path, sites: &[String]) -> Result<bool, String> {
     if !helper::installed() {
         return Err("the site helper didn't install".into());
     }
-    let hosts = crate::sites::host_names(sites);
-    if !hosts.is_empty() {
-        for token in marker_tokens(dir) {
-            let _ = helper::write_request(&helper::spool_dir(), &token, std::process::id(), &hosts);
+    handover(dir, &helper::spool_dir());
+    Ok(true)
+}
+
+/// A session running on the watcher gets a helper request with its own
+/// hosts (kept in its marker), so the helper keeps its block.
+fn handover(dir: &Path, spool: &Path) {
+    for token in marker_tokens(dir) {
+        let Ok(text) = std::fs::read_to_string(marker_path(dir, &token)) else {
+            continue;
+        };
+        let hosts: Vec<String> = text
+            .lines()
+            .filter(|h| crate::sites::valid_host(h))
+            .map(str::to_string)
+            .collect();
+        if !hosts.is_empty() {
+            let _ = helper::write_request(spool, &token, std::process::id(), &hosts);
         }
     }
-    Ok(true)
 }
 
 /// Installer entry points (`heron-focus --install-helper` from the Windows
@@ -195,7 +216,7 @@ fn hosts_tokens(hosts_file: &Path) -> Vec<String> {
 /// watcher, and is removed with one prompt.
 pub fn cleanup_leftovers(dir: &Path) {
     end(dir);
-    if helper::installed() {
+    if helper::route(helper::installed_version(&helper::version_file())) == helper::Route::Helper {
         return;
     }
     let hosts_file = crate::sites::hosts_path();
@@ -304,6 +325,25 @@ mod tests {
         // Another user's (or session's) request without our marker stays.
         assert!(helper::request_path(&spool, "bbbbbbbb").exists());
         assert!(d.path().join("site-guard-x';y.on").exists());
+    }
+
+    #[test]
+    fn handover_uses_the_running_sessions_hosts() {
+        let d = tempfile::TempDir::new().unwrap();
+        let spool = d.path().join("spool");
+        std::fs::create_dir(&spool).unwrap();
+        std::fs::write(
+            marker_path(d.path(), "0a1b2c3d"),
+            "x.com\nwww.x.com\nbad host",
+        )
+        .unwrap();
+        std::fs::write(marker_path(d.path(), "bbbbbbbb"), "").unwrap();
+        handover(d.path(), &spool);
+        let r = std::fs::read_to_string(helper::request_path(&spool, "0a1b2c3d")).unwrap();
+        let r = helper::parse_request(&r).unwrap();
+        assert_eq!(r.hosts, ["x.com", "www.x.com"]);
+        assert_eq!(r.pid, std::process::id());
+        assert!(!helper::request_path(&spool, "bbbbbbbb").exists());
     }
 
     #[test]

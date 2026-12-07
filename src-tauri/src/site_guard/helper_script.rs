@@ -39,6 +39,7 @@ set -u
 export LC_ALL=C
 PATH=/usr/bin:/bin:/usr/sbin:/sbin
 SPOOL=@SPOOL@
+STATE=@STATE@
 HOSTS=@HOSTS@
 @COMMON@
 # PID of a request, empty when the first line is malformed.
@@ -71,6 +72,8 @@ sync_once() {
   if grep -q "$CR\$" "$HOSTS" 2>/dev/null; then crlf=1; NL="$CR
 "; else crlf=0; NL="
 "; fi
+  # The staging folder must be a real, root-only folder (made by install).
+  if [ -L "$STATE" ] || [ ! -d "$STATE" ]; then return 1; fi
   lock
   B=$(tmpf) || { unlock; return 1; }
   for f in "$SPOOL"/*.req; do
@@ -78,19 +81,30 @@ sync_once() {
     tok=${name%.req}
     case "$tok" in ????????) ;; *) continue ;; esac
     case "$tok" in *[!0-9a-f]*) continue ;; esac
-    # Never follow links; skip anything that isn't a small regular file.
     [ -L "$f" ] && continue
-    [ -f "$f" ] || continue
-    size=$(wc -c < "$f" 2>/dev/null | tr -d ' ')
-    case "$size" in ''|*[!0-9]*) continue ;; esac
-    [ "$size" -le 65536 ] || continue
-    pid=$(req_pid "$f")
+    # Requests are never opened in the user-writable spool, where the user
+    # could swap one for a FIFO or a link between a check and the read. A
+    # hard link to the same inode is made in the root-only staging folder
+    # (`-P`: a symlink is linked as itself, never followed); there what it
+    # is can't change any more, and only a small regular file that isn't
+    # root's own is read.
+    S="$STATE/$tok"
+    rm -f "$S"
+    ln -P "$f" "$S" 2>/dev/null || continue
+    if [ -L "$S" ] || [ ! -f "$S" ]; then rm -f "$S"; continue; fi
+    if [ -z "${HERON_GUARD_TEST:-}" ] && [ -O "$S" ]; then rm -f "$S"; continue; fi
+    size=$(wc -c < "$S" 2>/dev/null | tr -d ' ')
+    case "$size" in ''|*[!0-9]*) rm -f "$S"; continue ;; esac
+    if [ "$size" -gt 65536 ]; then rm -f "$S"; continue; fi
+    pid=$(req_pid "$S")
     # A dead Heron (crash, force quit) or a malformed request: drop it.
+    # (rm removes a name, never follows a link.)
     if [ -z "$pid" ] || [ "$pid" -lt 2 ] || ! kill -0 "$pid" 2>/dev/null; then
-      rm -f "$f"
+      rm -f "$f" "$S"
       continue
     fi
-    req_block "$f" "$tok" "$crlf" >> "$B"
+    req_block "$S" "$tok" "$crlf" >> "$B"
+    rm -f "$S"
   done
   T=$(tmpf) || { rm -f "$B"; unlock; return 1; }
   if ! strip '' > "$T"; then rm -f "$T" "$B"; unlock; return 1; fi
@@ -110,11 +124,13 @@ fi
 sync_once
 "###;
 
-/// The helper for macOS and Linux.
-pub fn helper_sh(spool: &str, hosts: &str) -> String {
+/// The helper for macOS and Linux. `state`: a root-only folder on the same
+/// file system as `spool`.
+pub fn helper_sh(spool: &str, state: &str, hosts: &str) -> String {
     HELPER_SH
         .replace("@VERSION@", &VERSION.to_string())
         .replace("@SPOOL@", &sh_quote(spool))
+        .replace("@STATE@", &sh_quote(state))
         .replace("@HOSTS@", &sh_quote(hosts))
         .replace("@AWK_VALID@", AWK_VALID)
         .replace("@COMMON@", SH_COMMON)
@@ -156,6 +172,8 @@ if [ -L "$D" ]; then rm -f "$D" || fail link; fi
 mkdir -p "$D" && chown root:wheel "$D" && chmod 755 "$D" || fail dir
 if [ -L "$D/requests" ]; then rm -f "$D/requests" || fail link; fi
 mkdir -p "$D/requests" && chown root:wheel "$D/requests" && chmod 1733 "$D/requests" || fail spool
+if [ -L "$D/state" ]; then rm -f "$D/state" || fail link; fi
+mkdir -p "$D/state" && chown root:wheel "$D/state" && chmod 700 "$D/state" || fail state
 launchctl bootout "system/$L" >/dev/null 2>&1
 rm -f "$D/helper.sh.new" "$P.new"
 cat > "$D/helper.sh.new" <<'HERON_HELPER_EOF'
@@ -189,7 +207,12 @@ pub fn install_sh_macos() -> String {
         .replace("@PLIST_TEXT@", plist.trim_end())
         .replace(
             "@HELPER@",
-            helper_sh(&format!("{dir}/requests"), "/etc/hosts").trim_end(),
+            helper_sh(
+                &format!("{dir}/requests"),
+                &format!("{dir}/state"),
+                "/etc/hosts",
+            )
+            .trim_end(),
         )
 }
 
@@ -242,6 +265,8 @@ for d in "$HD" "$D"; do
 done
 if [ -L "$D/requests" ]; then rm -f "$D/requests" || fail link; fi
 mkdir -p "$D/requests" && chown root:root "$D/requests" && chmod 1733 "$D/requests" || fail spool
+if [ -L "$D/state" ]; then rm -f "$D/state" || fail link; fi
+mkdir -p "$D/state" && chown root:root "$D/state" && chmod 700 "$D/state" || fail state
 rm -f "$H.new" "$U.new"
 cat > "$H.new" <<'HERON_HELPER_EOF'
 @HELPER@
@@ -272,7 +297,12 @@ pub fn install_sh_linux(helper_path: &str) -> String {
         .replace("@UNIT_TEXT@", unit.trim_end())
         .replace(
             "@HELPER@",
-            helper_sh(&format!("{}/requests", helper::LINUX_DIR), "/etc/hosts").trim_end(),
+            helper_sh(
+                &format!("{}/requests", helper::LINUX_DIR),
+                &format!("{}/state", helper::LINUX_DIR),
+                "/etc/hosts",
+            )
+            .trim_end(),
         )
 }
 
@@ -330,10 +360,62 @@ pub fn package_prerm() -> String {
 const HELPER_PS: &str = r###"# Heron Focus site helper, version @VERSION@. Generated by Heron Focus and
 # installed where only admins can write; runs as SYSTEM. Mirrors the live
 # requests in the spool into the hosts file: one marked block per request
-# whose Heron is alive, nothing else. `helper.ps1 once` runs one pass.
-$Spool = @SPOOL@
-$HostsFile = @HOSTS@
+# whose Heron is alive, nothing else. Every path is resolved here from the
+# system, never from a user's environment. -Once runs one pass; -Spool and
+# -HostsFile exist for tests.
+param([switch]$Once, [string]$Spool = '', [string]$HostsFile = '')
+if (-not $Spool) {
+  $Spool = [IO.Path]::Combine([Environment]::GetFolderPath('CommonApplicationData'), 'HeronFocus', 'requests')
+}
+if (-not $HostsFile) {
+  $HostsFile = [IO.Path]::Combine([Environment]::SystemDirectory, 'drivers', 'etc', 'hosts')
+}
+$Data = [IO.Path]::GetDirectoryName($Spool)
 @COMMON@
+# Requests are opened without following links (FILE_FLAG_OPEN_REPARSE_POINT),
+# with identification-only impersonation (SECURITY_SQOS_PRESENT), sharing
+# read, write and delete so Heron can always remove its request, and only a
+# small regular disk file is read.
+Add-Type -TypeDefinition @'
+using System;
+using System.IO;
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
+public static class HeronRequest {
+  [StructLayout(LayoutKind.Sequential)]
+  struct Info {
+    public uint Attrs, C1, C2, A1, A2, W1, W2, Volume, SizeHigh, SizeLow, Links, IndexHigh, IndexLow;
+  }
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+  static extern SafeFileHandle CreateFileW(string name, uint access, uint share, IntPtr sa, uint disposition, uint flags, IntPtr template);
+  [DllImport("kernel32.dll")]
+  static extern uint GetFileType(SafeFileHandle h);
+  [DllImport("kernel32.dll", SetLastError = true)]
+  static extern bool GetFileInformationByHandle(SafeFileHandle h, out Info info);
+  public static string Read(string path, int max) {
+    const uint GenericRead = 0x80000000, ShareAll = 7, OpenExisting = 3;
+    const uint Flags = 0x00200000 | 0x00100000 | 0x00010000;
+    using (SafeFileHandle h = CreateFileW(path, GenericRead, ShareAll, IntPtr.Zero, OpenExisting, Flags, IntPtr.Zero)) {
+      if (h.IsInvalid) return null;
+      if (GetFileType(h) != 1) return null;
+      Info i;
+      if (!GetFileInformationByHandle(h, out i)) return null;
+      if ((i.Attrs & 0x410) != 0) return null;
+      if (i.SizeHigh != 0 || i.SizeLow > (uint)max) return null;
+      byte[] buf = new byte[i.SizeLow];
+      int n = 0;
+      using (FileStream fs = new FileStream(h, FileAccess.Read)) {
+        while (n < buf.Length) {
+          int r = fs.Read(buf, n, buf.Length - n);
+          if (r <= 0) break;
+          n += r;
+        }
+      }
+      return System.Text.Encoding.GetEncoding(28591).GetString(buf, 0, n);
+    }
+  }
+}
+'@
 function Test-HostName([string]$h) {
   if ($h.Length -gt 253 -or -not $h.Contains('.')) { return $false }
   foreach ($l in $h.Split('.')) {
@@ -343,11 +425,24 @@ function Test-HostName([string]$h) {
   }
   return $true
 }
+# A folder the helper may trust: real (no link) and owned by SYSTEM or
+# Administrators. Checked on every pass.
+function Test-SafeDir([string]$p) {
+  try {
+    $i = New-Object IO.DirectoryInfo $p
+    if (-not $i.Exists) { return $false }
+    if ($i.Attributes -band [IO.FileAttributes]::ReparsePoint) { return $false }
+    if ($env:HERON_GUARD_TEST) { return $true }
+    $o = $i.GetAccessControl([Security.AccessControl.AccessControlSections]::Owner).GetOwner([Security.Principal.SecurityIdentifier]).Value
+    return ($o -eq 'S-1-5-18' -or $o -eq 'S-1-5-32-544')
+  } catch { return $false }
+}
 function Sync-Once {
   $orig = Read-Hosts
   $nl = if ($orig.Contains("`r`n")) { "`r`n" } else { "`n" }
   $names = [string[]]@()
-  if ([IO.Directory]::Exists($Spool)) {
+  # An unsafe spool counts as no requests: every Heron block is removed.
+  if ((Test-SafeDir $Data) -and (Test-SafeDir $Spool)) {
     $names = [string[]]@([IO.Directory]::GetFiles($Spool) | ForEach-Object { [IO.Path]::GetFileName($_) })
   }
   [Array]::Sort($names, [StringComparer]::Ordinal)
@@ -355,14 +450,10 @@ function Sync-Once {
   foreach ($name in $names) {
     if ($name -cnotmatch '^[0-9a-f]{8}\.req\z') { continue }
     $path = [IO.Path]::Combine($Spool, $name)
-    try {
-      # Never follow links; skip anything that isn't a small regular file.
-      $fi = New-Object IO.FileInfo $path
-      if (-not $fi.Exists) { continue }
-      if ($fi.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
-      if ($fi.Length -gt 65536) { continue }
-      $lines = [IO.File]::ReadAllLines($path)
-    } catch { continue }
+    $text = $null
+    try { $text = [HeronRequest]::Read($path, 65536) } catch { }
+    if ($null -eq $text) { continue }
+    $lines = @($text.Split("`n") | ForEach-Object { if ($_.EndsWith("`r")) { $_.Substring(0, $_.Length - 1) } else { $_ } })
     $token = $name.Substring(0, 8)
     $hpid = [long]0
     if ($lines.Count -gt 0 -and $lines[0] -cmatch '^pid ([1-9][0-9]{0,9})\z') { $hpid = [long]$Matches[1] }
@@ -371,6 +462,7 @@ function Sync-Once {
       $alive = [bool](Get-Process -Id ([int]$hpid) -ErrorAction SilentlyContinue)
     }
     # A dead Heron (crash, force quit) or a malformed request: drop it.
+    # DeleteFile removes the name itself, never a link's target.
     if (-not $alive) {
       try { [IO.File]::Delete($path) } catch { }
       continue
@@ -400,7 +492,7 @@ function Sync-Once {
     Flush
   }
 }
-if ($args -contains 'once') {
+if ($Once) {
   Sync-Once
   exit 0
 }
@@ -410,94 +502,130 @@ while ($true) {
 }
 "###;
 
-/// The helper for Windows.
-pub fn helper_ps(spool: &str, hosts: &str) -> String {
+/// The helper for Windows. Takes no paths: it resolves them itself.
+pub fn helper_ps() -> String {
     HELPER_PS
         .replace("@VERSION@", &VERSION.to_string())
-        .replace("@SPOOL@", &ps_quote(spool))
-        .replace("@HOSTS@", &ps_quote(hosts))
         .replace("@COMMON@", PS_COMMON)
 }
 
-const WIN_INSTALL: &str = r###"$ErrorActionPreference = 'Stop'
-$TaskName = @TASK@
-$Dir = Join-Path $env:ProgramFiles 'HeronFocus Helper'
-$Helper = Join-Path $Dir 'helper.ps1'
-$Data = Join-Path $env:ProgramData 'HeronFocus'
-$Spool = Join-Path $Data 'requests'
-$Sys = '*S-1-5-18'; $Adm = '*S-1-5-32-544'; $Usr = '*S-1-5-32-545'; $Own = '*S-1-3-0'
-# Remove a link or file where a folder should be; never touch a link's target.
-function Clear-Odd([string]$p) {
-  if (-not (Test-Path -LiteralPath $p)) { return }
-  $i = Get-Item -LiteralPath $p -Force
-  if ($i.Attributes -band [IO.FileAttributes]::ReparsePoint) {
-    if ($i.PSIsContainer) { [IO.Directory]::Delete($p) } else { [IO.File]::Delete($p) }
-  } elseif (-not $i.PSIsContainer) { [IO.File]::Delete($p) }
+/// Shared by install and uninstall: system paths, and removing a tree
+/// without ever following a junction or link inside it.
+const WIN_PATHS: &str = r###"$TaskName = @TASK@
+$Dir = [IO.Path]::Combine([Environment]::GetFolderPath('ProgramFiles'), 'HeronFocus Helper')
+$Helper = [IO.Path]::Combine($Dir, 'helper.ps1')
+$Data = [IO.Path]::Combine([Environment]::GetFolderPath('CommonApplicationData'), 'HeronFocus')
+$Spool = [IO.Path]::Combine($Data, 'requests')
+$HostsFile = [IO.Path]::Combine([Environment]::SystemDirectory, 'drivers', 'etc', 'hosts')
+# Attributes of the name itself (a link is not followed); $null if absent.
+function Get-Attrs([string]$p) {
+  try { return [IO.File]::GetAttributes($p) } catch [IO.FileNotFoundException], [IO.DirectoryNotFoundException] { return $null }
 }
-function Invoke-Icacls {
-  & icacls.exe @args | Out-Null
-  if ($LASTEXITCODE -ne 0) { throw "icacls $($args[0]) failed: $LASTEXITCODE" }
+function Remove-Tree([string]$p) {
+  $a = Get-Attrs $p
+  if ($null -eq $a) { return }
+  if (-not ($a -band [IO.FileAttributes]::Directory)) { [IO.File]::Delete($p); return }
+  if ($a -band [IO.FileAttributes]::ReparsePoint) { [IO.Directory]::Delete($p); return }
+  foreach ($c in [IO.Directory]::GetFileSystemEntries($p)) {
+    try { Remove-Tree $c } catch { }
+  }
+  [IO.Directory]::Delete($p)
+}
+"###;
+
+const WIN_INSTALL: &str = r###"$ErrorActionPreference = 'Stop'
+@PATHS@
+$SysSid = New-Object Security.Principal.SecurityIdentifier 'S-1-5-18'
+$AdmSid = New-Object Security.Principal.SecurityIdentifier 'S-1-5-32-544'
+$UsrSid = New-Object Security.Principal.SecurityIdentifier 'S-1-5-32-545'
+$OwnSid = New-Object Security.Principal.SecurityIdentifier 'S-1-3-0'
+$Both = [Security.AccessControl.InheritanceFlags]'ContainerInherit, ObjectInherit'
+$NoInherit = [Security.AccessControl.InheritanceFlags]::None
+$NoProp = [Security.AccessControl.PropagationFlags]::None
+$InheritOnly = [Security.AccessControl.PropagationFlags]::InheritOnly
+function New-Rule($sid, [Security.AccessControl.FileSystemRights]$rights, $inherit, $prop) {
+  New-Object Security.AccessControl.FileSystemAccessRule($sid, $rights, $inherit, $prop, [Security.AccessControl.AccessControlType]::Allow)
+}
+# A protected DACL with only these rules: nothing inherited from ProgramData.
+function New-Dacl([object[]]$rules) {
+  $s = New-Object Security.AccessControl.DirectorySecurity
+  $s.SetOwner($AdmSid)
+  $s.SetAccessRuleProtection($true, $false)
+  foreach ($r in $rules) { $s.AddAccessRule($r) }
+  $s
+}
+# Created with its DACL in one call, then checked: a folder someone else made
+# in the meantime has another owner and is refused.
+function New-SafeDir([string]$p, $dacl) {
+  [void][IO.Directory]::CreateDirectory($p, $dacl)
+  $a = Get-Attrs $p
+  if ($null -eq $a -or ($a -band [IO.FileAttributes]::ReparsePoint)) { throw "$p is not a folder" }
+  $acl = [IO.Directory]::GetAccessControl($p)
+  $o = $acl.GetOwner([Security.Principal.SecurityIdentifier]).Value
+  if (($o -ne 'S-1-5-18' -and $o -ne 'S-1-5-32-544') -or -not $acl.AreAccessRulesProtected) { throw "$p was not created by the installer" }
+  if ([IO.Directory]::GetFileSystemEntries($p).Count -gt 0) { throw "$p is not empty" }
 }
 if (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue) {
   Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
 }
 # Program Files is admin-only: the helper can't be swapped by a user.
-New-Item -ItemType Directory -Force -Path $Dir | Out-Null
+[void][IO.Directory]::CreateDirectory($Dir)
 $Text = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('@HELPER_B64@'))
 [IO.File]::WriteAllText($Helper, $Text, (New-Object Text.UTF8Encoding $true))
-# ProgramData lets users create folders, so one may have been made before us:
-# take it over and reset everything inside to admin-only.
-Clear-Odd $Data
-New-Item -ItemType Directory -Force -Path $Data | Out-Null
-Invoke-Icacls $Data /setowner $Adm /T /C /Q
-Invoke-Icacls $Data /inheritance:r /grant:r "${Sys}:(OI)(CI)F" "${Adm}:(OI)(CI)F" "${Usr}:(OI)(CI)RX" /Q
-if (Get-ChildItem -LiteralPath $Data -Force) { & icacls.exe "$Data\*" /reset /T /C /Q | Out-Null }
-# The spool: users may create files and change their own, nothing else.
-Clear-Odd $Spool
-New-Item -ItemType Directory -Force -Path $Spool | Out-Null
-Invoke-Icacls $Spool /inheritance:r /grant:r "${Sys}:(OI)(CI)F" "${Adm}:(OI)(CI)F" "${Usr}:(RX,WD)" "${Own}:(OI)(CI)(IO)M" /Q
-$Ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+# Users may create folders in ProgramData, so an existing HeronFocus is never
+# adopted: it is moved aside (the install stops if that fails) and removed
+# without following any link in it; a fresh one is made.
+if ($null -ne (Get-Attrs $Data)) {
+  $Aside = $Data + '.old-' + [Guid]::NewGuid().ToString('N')
+  if ((Get-Attrs $Data) -band [IO.FileAttributes]::Directory) { [IO.Directory]::Move($Data, $Aside) } else { [IO.File]::Move($Data, $Aside) }
+  try { Remove-Tree $Aside } catch { }
+}
+New-SafeDir $Data (New-Dacl @(
+  (New-Rule $SysSid 'FullControl' $Both $NoProp),
+  (New-Rule $AdmSid 'FullControl' $Both $NoProp),
+  (New-Rule $UsrSid 'ReadAndExecute' $Both $NoProp)))
+# The spool: users may list it and create files, and change only their own
+# (CREATOR OWNER, inherited by files only).
+New-SafeDir $Spool (New-Dacl @(
+  (New-Rule $SysSid 'FullControl' $Both $NoProp),
+  (New-Rule $AdmSid 'FullControl' $Both $NoProp),
+  (New-Rule $UsrSid 'ReadAndExecute, CreateFiles' $NoInherit $NoProp),
+  (New-Rule $OwnSid 'Modify' $Both $InheritOnly)))
+$Ps = [IO.Path]::Combine([Environment]::SystemDirectory, 'WindowsPowerShell', 'v1.0', 'powershell.exe')
 $Action = New-ScheduledTaskAction -Execute $Ps -Argument "-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$Helper`""
 $Trigger = New-ScheduledTaskTrigger -AtStartup
 $Principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
 $Settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -MultipleInstances IgnoreNew
 Register-ScheduledTask -TaskName $TaskName -Action $Action -Trigger $Trigger -Principal $Principal -Settings $Settings -Force | Out-Null
 Start-ScheduledTask -TaskName $TaskName
-[IO.File]::WriteAllText((Join-Path $Data 'version'), "@VERSION@`n")
+[IO.File]::WriteAllText([IO.Path]::Combine($Data, 'version'), "@VERSION@`n")
 exit 0
 "###;
 
 /// Windows, run elevated once (from the installer, or Settings): the
-/// helper in Program Files, the spool in ProgramData, a SYSTEM task.
+/// helper in Program Files, the spool in ProgramData, a SYSTEM task. No
+/// path comes from Rust (that is, from the unprivileged user's environment).
 pub fn install_ps() -> String {
     use base64::Engine;
-    let data = helper::windows_data_root();
-    let helper = helper_ps(
-        &data.join("requests").to_string_lossy(),
-        &crate::sites::hosts_path().to_string_lossy(),
-    );
     WIN_INSTALL
+        .replace("@PATHS@", WIN_PATHS)
         .replace("@TASK@", &ps_quote(helper::WIN_TASK))
         .replace("@VERSION@", &VERSION.to_string())
         .replace(
             "@HELPER_B64@",
-            &base64::engine::general_purpose::STANDARD.encode(helper.as_bytes()),
+            &base64::engine::general_purpose::STANDARD.encode(helper_ps().as_bytes()),
         )
 }
 
-const WIN_UNINSTALL: &str = r###"$TaskName = @TASK@
-$HostsFile = @HOSTS@
+const WIN_UNINSTALL: &str = r###"@PATHS@
 @COMMON@
 $ErrorActionPreference = 'Continue'
 if (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue) {
   Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
   Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction SilentlyContinue
 }
-foreach ($p in @((Join-Path $env:ProgramFiles 'HeronFocus Helper'), (Join-Path $env:ProgramData 'HeronFocus'))) {
-  if (-not (Test-Path -LiteralPath $p)) { continue }
-  $i = Get-Item -LiteralPath $p -Force
-  if ($i.Attributes -band [IO.FileAttributes]::ReparsePoint) { [IO.Directory]::Delete($p) }
-  else { Remove-Item -LiteralPath $p -Recurse -Force -ErrorAction SilentlyContinue }
+foreach ($p in @($Dir, $Data)) {
+  try { Remove-Tree $p } catch { }
 }
 try {
   Write-Hosts (Strip-Heron (Read-Hosts) '')
@@ -508,11 +636,8 @@ exit 0
 
 pub fn uninstall_ps() -> String {
     WIN_UNINSTALL
+        .replace("@PATHS@", WIN_PATHS)
         .replace("@TASK@", &ps_quote(helper::WIN_TASK))
-        .replace(
-            "@HOSTS@",
-            &ps_quote(&crate::sites::hosts_path().to_string_lossy()),
-        )
         .replace("@COMMON@", PS_COMMON)
 }
 
@@ -533,12 +658,12 @@ mod tests {
     #[test]
     fn no_placeholder_left() {
         let all = [
-            helper_sh("/s", "/h"),
+            helper_sh("/s", "/t", "/h"),
             install_sh_macos(),
             uninstall_sh_macos(),
             install_sh_linux("/usr/lib/heron-focus/helper"),
             uninstall_sh_linux(),
-            helper_ps("C:\\s", "C:\\h"),
+            helper_ps(),
             install_ps(),
             uninstall_ps(),
         ];
@@ -571,7 +696,7 @@ mod tests {
     #[test]
     fn sh_scripts_parse() {
         for s in [
-            helper_sh("/s", "/h"),
+            helper_sh("/s", "/t", "/h"),
             install_sh_macos(),
             uninstall_sh_macos(),
             install_sh_linux("/usr/local/lib/heron-focus/helper"),
@@ -605,7 +730,11 @@ mod tests {
                 std::fs::create_dir_all(&dir).unwrap();
                 std::fs::write(&path, &want).unwrap();
             }
-            let got = std::fs::read_to_string(&path).unwrap_or_default();
+            // A Windows checkout may turn LF into CRLF (.gitattributes asks
+            // it not to); what matters is the content.
+            let got = std::fs::read_to_string(&path)
+                .unwrap_or_default()
+                .replace("\r\n", "\n");
             assert!(
                 got == want,
                 "{} is stale: run HERON_BLESS=1 cargo test",
@@ -702,16 +831,95 @@ mod tests {
         out
     }
 
+    /// One helper pass; fails (and kills it) if it takes over 20 s, so a
+    /// helper stuck on a FIFO fails the test instead of hanging it.
     #[cfg(unix)]
     fn run_helper(spool: &Path, hosts: &Path) {
-        let script = helper_sh(&spool.to_string_lossy(), &hosts.to_string_lossy());
-        let st = std::process::Command::new("sh")
+        let state = spool.with_file_name("state");
+        let _ = std::fs::create_dir(&state);
+        let script = helper_sh(
+            &spool.to_string_lossy(),
+            &state.to_string_lossy(),
+            &hosts.to_string_lossy(),
+        );
+        let mut child = std::process::Command::new("sh")
             .arg("-c")
             .arg(&script)
             .env("HERON_GUARD_TEST", "1")
+            .spawn()
+            .unwrap();
+        let t = std::time::Instant::now();
+        loop {
+            if let Some(st) = child.try_wait().unwrap() {
+                assert!(st.success());
+                break;
+            }
+            if t.elapsed() > std::time::Duration::from_secs(20) {
+                let _ = child.kill();
+                panic!("helper hung");
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        // The staging folder is left empty.
+        assert_eq!(std::fs::read_dir(&state).unwrap().count(), 0);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn sh_helper_never_opens_fifos_or_links() {
+        let d = TempDir::new().unwrap();
+        let spool = d.path().join("requests");
+        std::fs::create_dir(&spool).unwrap();
+        let hosts = d.path().join("hosts");
+        std::fs::write(&hosts, "127.0.0.1 localhost\n").unwrap();
+        let me = std::process::id();
+        let fifo = request_path(&spool, "aaaaaaaa");
+        let st = std::process::Command::new("mkfifo")
+            .arg(&fifo)
             .status()
             .unwrap();
         assert!(st.success());
+        // A link to a FIFO outside, and a link to a readable request.
+        let outside = d.path().join("outside-fifo");
+        std::process::Command::new("mkfifo")
+            .arg(&outside)
+            .status()
+            .unwrap();
+        std::os::unix::fs::symlink(&outside, request_path(&spool, "bbbbbbbb")).unwrap();
+        let target = d.path().join("target");
+        std::fs::write(&target, render_request(me, &["link.com".into()])).unwrap();
+        std::os::unix::fs::symlink(&target, request_path(&spool, "cccccccc")).unwrap();
+        std::fs::write(
+            request_path(&spool, "dddddddd"),
+            render_request(me, &["ok.com".into()]),
+        )
+        .unwrap();
+        run_helper(&spool, &hosts);
+        let got = std::fs::read_to_string(&hosts).unwrap();
+        assert_eq!(crate::sites::block_tokens(&got), ["dddddddd"]);
+        assert!(!got.contains("link.com"));
+        // Nothing was deleted through a link, and the FIFOs are untouched.
+        assert!(target.exists() && outside.exists() && fifo.exists());
+    }
+
+    /// The Windows scripts run as SYSTEM or elevated: no path in them may
+    /// come from Rust (the unprivileged user's environment) or `$env:`.
+    #[test]
+    fn windows_scripts_resolve_paths_themselves() {
+        for s in [helper_ps(), install_ps(), uninstall_ps()] {
+            let without_test = s.replace("$env:HERON_GUARD_TEST", "");
+            assert!(!without_test.contains("$env:"), "{s}");
+            assert!(!s.contains(":\\"), "a baked absolute path in:\n{s}");
+            assert!(!s.to_lowercase().contains("\\programdata"), "{s}");
+            assert!(!s.to_lowercase().contains("\\windows\\"), "{s}");
+            assert!(s.contains("GetFolderPath('CommonApplicationData')"));
+            assert!(s.contains("[Environment]::SystemDirectory"));
+        }
+        let install = install_ps();
+        assert!(install.contains("GetFolderPath('ProgramFiles')"));
+        assert!(install.contains("SetAccessRuleProtection($true, $false)"));
+        assert!(!install.contains("icacls"));
+        assert!(!uninstall_ps().contains("-Recurse"));
     }
 
     #[cfg(unix)]
@@ -877,11 +1085,7 @@ mod tests {
             );
             w("cccccccc", "pid 999999999\nhost dead.com\n");
             let script = d.path().join("helper.ps1");
-            std::fs::write(
-                &script,
-                helper_ps(&spool.to_string_lossy(), &hosts.to_string_lossy()),
-            )
-            .unwrap();
+            std::fs::write(&script, helper_ps()).unwrap();
             let st = std::process::Command::new("powershell")
                 .args([
                     "-NoProfile",
@@ -891,7 +1095,11 @@ mod tests {
                     "-File",
                 ])
                 .arg(&script)
-                .arg("once")
+                .arg("-Once")
+                .arg("-Spool")
+                .arg(&spool)
+                .arg("-HostsFile")
+                .arg(&hosts)
                 .env("HERON_GUARD_TEST", "1")
                 .status()
                 .unwrap();

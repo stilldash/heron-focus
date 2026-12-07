@@ -186,13 +186,25 @@ pub fn new_token() -> String {
     format!("{:08x}", (mix ^ (mix >> 32)) as u32)
 }
 
+/// The system hosts file. On Windows from `GetSystemDirectoryW`, never from
+/// an environment variable the user controls.
+#[cfg(target_os = "windows")]
 pub fn hosts_path() -> PathBuf {
-    if cfg!(target_os = "windows") {
-        let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
-        PathBuf::from(root).join("System32\\drivers\\etc\\hosts")
+    let mut buf = [0u16; 512];
+    let n =
+        unsafe { windows::Win32::System::SystemInformation::GetSystemDirectoryW(Some(&mut buf)) }
+            as usize;
+    let sys = if n > 0 && n < buf.len() {
+        PathBuf::from(String::from_utf16_lossy(&buf[..n]))
     } else {
-        PathBuf::from("/etc/hosts")
-    }
+        PathBuf::from("C:\\Windows\\System32")
+    };
+    sys.join("drivers\\etc\\hosts")
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn hosts_path() -> PathBuf {
+    PathBuf::from("/etc/hosts")
 }
 
 #[cfg(test)]

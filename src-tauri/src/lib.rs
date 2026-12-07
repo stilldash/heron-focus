@@ -51,7 +51,8 @@ pub(crate) fn finish_onboarding(app: &tauri::AppHandle) {
 /// dialog, so focus sessions never ask. Declining is final until the user
 /// clicks "Allow…" in Settings. (Windows does this from its installer.)
 fn install_site_helper_once(app: &tauri::AppHandle) {
-    if cfg!(target_os = "windows") || site_guard::helper::installed() {
+    let any = site_guard::helper::installed_version(&site_guard::helper::version_file());
+    if cfg!(target_os = "windows") || any.is_some() || !site_guard::helper::supported() {
         return;
     }
     let app = app.clone();
@@ -135,7 +136,7 @@ pub fn run() {
             commands::get_settings,
             commands::set_blocked,
             commands::set_blocked_sites,
-            commands::get_site_helper,
+            commands::site_helper_offer,
             commands::install_site_helper,
             commands::set_dnd_during_focus,
             commands::set_presets,

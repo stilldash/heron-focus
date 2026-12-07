@@ -10,7 +10,7 @@ import {
   DEFAULT_SHORTCUT,
   formatShortcut,
   getSettings,
-  getSiteHelper,
+  siteHelperOffer,
   getStatus,
   installSiteHelper,
   setBlockedSites,
@@ -385,14 +385,15 @@ async function saveSites(next: string[], fromInput: boolean) {
 }
 
 // The site helper: one system permission, then no dialog per session.
-let siteHelper = true;
+/** Show the one-time "Allow…" line. */
+let offerHelper = false;
 let askingHelper = false;
 
 async function allowSiteHelper() {
   askingHelper = true;
   render();
   try {
-    siteHelper = await installSiteHelper();
+    offerHelper = !(await installSiteHelper());
   } catch (e) {
     siteMessage = errText(e);
   }
@@ -402,7 +403,7 @@ async function allowSiteHelper() {
 
 /** Nothing when the helper is installed; otherwise the one-time ask. */
 function siteHelperNote(): HTMLElement[] {
-  if (siteHelper) return [];
+  if (!offerHelper) return [];
   const p = el("p", "hint", "Site blocking needs a one-time permission. ");
   const allow = button("Allow…", "link inline", () => void allowSiteHelper());
   allow.disabled = askingHelper;
@@ -907,11 +908,11 @@ async function init() {
       getSettings(),
       shortcutError(),
       getStatus(),
-      getSiteHelper(),
+      siteHelperOffer(),
     ]);
     if (seen !== rev) return;
     settings = loaded;
-    siteHelper = helper;
+    offerHelper = helper;
     sessionRunning = status.status.state === "running";
     if (loaded.shortcut) lastShortcut = loaded.shortcut;
     if (loaded.dailyGoalMinutes > 0) lastGoal = loaded.dailyGoalMinutes;
@@ -946,7 +947,7 @@ export function mountSettings(el: HTMLElement, visible: () => boolean = () => tr
   onScreen = visible;
   // The site helper was installed (first launch or "Allow…").
   void listen("site-helper", () => {
-    siteHelper = true;
+    offerHelper = false;
     render();
   });
   void init();

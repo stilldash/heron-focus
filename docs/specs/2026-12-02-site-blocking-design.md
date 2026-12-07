@@ -32,6 +32,15 @@ changes.
   shell/PowerShell helpers are ports tested against it.
 - **Declined or missing.** Settings shows "Site blocking needs a one-time permission." with
   **Allow…**. Until then, the per-session dialog below still works as before.
+  Any installed helper, even one older than the app, takes every request (the format is
+  stable; Settings offers **Allow…** to update it): the per-session watcher never runs next to
+  a helper, which would strip its block. Linux without systemd gets no offer.
+- **Hardening.** The sh helper never opens a request in the user-writable spool: it hard
+  links it (`ln -P`) into a root-only `state` folder and reads only a small regular file that
+  isn't root's. The Windows helper opens requests without following links, refuses a spool
+  or data folder that is a link or isn't owned by SYSTEM/Administrators, and resolves every
+  path itself; the Windows install never adopts an existing `ProgramData\HeronFocus` (it
+  moves it aside and creates a fresh folder with a protected ACL). Request files are 0600.
 - The rest of this document describes that per-session fallback.
 
 ## Why

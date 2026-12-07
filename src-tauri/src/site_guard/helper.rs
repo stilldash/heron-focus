@@ -30,9 +30,28 @@ pub const LINUX_HELPER_PATHS: [&str; 2] = [
 
 pub const WIN_TASK: &str = "HeronFocus Helper";
 
+/// `%ProgramData%\\HeronFocus`, resolved with `SHGetKnownFolderPath`, never
+/// from an environment variable the user controls.
+#[cfg(target_os = "windows")]
 pub fn windows_data_root() -> PathBuf {
-    let root = std::env::var_os("ProgramData").unwrap_or_else(|| "C:\\ProgramData".into());
-    PathBuf::from(root).join("HeronFocus")
+    use windows::Win32::System::Com::CoTaskMemFree;
+    use windows::Win32::UI::Shell::{FOLDERID_ProgramData, SHGetKnownFolderPath, KF_FLAG_DEFAULT};
+    let root = unsafe {
+        match SHGetKnownFolderPath(&FOLDERID_ProgramData, KF_FLAG_DEFAULT, None) {
+            Ok(p) => {
+                let s = p.to_string().ok();
+                CoTaskMemFree(Some(p.0 as *const _));
+                s
+            }
+            Err(_) => None,
+        }
+    };
+    PathBuf::from(root.unwrap_or_else(|| "C:\\ProgramData".into())).join("HeronFocus")
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn windows_data_root() -> PathBuf {
+    PathBuf::from("C:\\ProgramData\\HeronFocus")
 }
 
 /// Root-owned folder holding the spool and the installed `version`.
@@ -65,7 +84,41 @@ pub fn installed_version(version_file: &Path) -> Option<u32> {
 
 /// Installed and at least as new as this build's helper.
 pub fn installed() -> bool {
-    installed_version(&version_file()).is_some_and(|v| v >= VERSION)
+    current(installed_version(&version_file()))
+}
+
+pub fn current(version: Option<u32>) -> bool {
+    version.is_some_and(|v| v >= VERSION)
+}
+
+/// Can the helper run here? Linux needs systemd; elsewhere always.
+pub fn supported() -> bool {
+    !cfg!(target_os = "linux") || Path::new("/run/systemd/system").is_dir()
+}
+
+/// Whether Settings should offer "Allow…": supported, and not installed or
+/// older than this build's helper.
+pub fn offer_install() -> bool {
+    supported() && !installed()
+}
+
+/// How a session blocks sites.
+#[derive(Debug, PartialEq)]
+pub enum Route {
+    /// A request for the helper. Any installed helper, even an older one,
+    /// since the request format is stable: running the per-session watcher
+    /// next to a helper would have the helper strip the watcher's block.
+    Helper,
+    /// No helper at all: the elevated watcher, one dialog per session.
+    Watcher,
+}
+
+pub fn route(installed_version: Option<u32>) -> Route {
+    if installed_version.is_some() {
+        Route::Helper
+    } else {
+        Route::Watcher
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -111,27 +164,55 @@ pub fn request_path(spool: &Path, token: &str) -> PathBuf {
     spool.join(format!("{token}.req"))
 }
 
+/// A file op that may briefly fail on Windows while the helper reads the
+/// file: retried for about a second.
+fn retry<T>(mut f: impl FnMut() -> std::io::Result<T>) -> std::io::Result<T> {
+    let mut last = None;
+    for i in 0..10 {
+        match f() {
+            Ok(v) => return Ok(v),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(e),
+            Err(e) => last = Some(e),
+        }
+        if i < 9 {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+    }
+    Err(last.unwrap_or_else(|| std::io::Error::other("retry")))
+}
+
 /// Write the request atomically: a temp file in the spool, then rename, so
-/// the helper never reads half of it.
+/// the helper never reads half of it. Owner-only (0600 on unix): the helper
+/// runs as root and other users have no business reading it.
 pub fn write_request(spool: &Path, token: &str, pid: u32, hosts: &[String]) -> std::io::Result<()> {
     let tmp = spool.join(format!("{token}.tmp"));
     let _ = std::fs::remove_file(&tmp);
-    let mut f = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&tmp)?;
-    let res = f
-        .write_all(render_request(pid, hosts).as_bytes())
-        .and_then(|_| f.sync_all())
-        .and_then(|_| std::fs::rename(&tmp, request_path(spool, token)));
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut opts, 0o600);
+    let written = opts.open(&tmp).and_then(|mut f| {
+        f.write_all(render_request(pid, hosts).as_bytes())?;
+        f.sync_all()
+    });
+    let res = written.and_then(|_| retry(|| std::fs::rename(&tmp, request_path(spool, token))));
     if res.is_err() {
         let _ = std::fs::remove_file(&tmp);
     }
     res
 }
 
-pub fn remove_request(spool: &Path, token: &str) {
-    let _ = std::fs::remove_file(request_path(spool, token));
+/// Delete a request; `false` if it is still there after retrying.
+pub fn remove_request(spool: &Path, token: &str) -> bool {
+    let p = request_path(spool, token);
+    match retry(|| std::fs::remove_file(&p)) {
+        Ok(()) => true,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => true,
+        Err(e) => {
+            eprintln!("heron: site helper request not removed: {e}");
+            false
+        }
+    }
 }
 
 #[cfg(test)]
@@ -205,9 +286,37 @@ mod tests {
             .map(|e| e.file_name())
             .collect();
         assert_eq!(names.len(), 1);
-        remove_request(d.path(), "0a1b2c3d");
+        assert!(remove_request(d.path(), "0a1b2c3d"));
         assert!(!p.exists());
-        remove_request(d.path(), "0a1b2c3d");
+        assert!(remove_request(d.path(), "0a1b2c3d"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn request_file_is_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = TempDir::new().unwrap();
+        write_request(d.path(), "0a1b2c3d", 9, &v(&["x.com"])).unwrap();
+        let mode = std::fs::metadata(request_path(d.path(), "0a1b2c3d"))
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
+
+    #[test]
+    fn any_installed_helper_is_used_never_the_watcher() {
+        assert_eq!(route(None), Route::Watcher);
+        assert_eq!(route(Some(VERSION)), Route::Helper);
+        // An older helper (after an app update) still gets the request.
+        assert_eq!(route(Some(0)), Route::Helper);
+        assert!(!current(Some(0)) && current(Some(VERSION)) && !current(None));
+    }
+
+    #[test]
+    fn remove_request_missing_is_fine() {
+        let d = TempDir::new().unwrap();
+        assert!(remove_request(d.path(), "0a1b2c3d"));
     }
 
     #[test]
