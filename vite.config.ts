@@ -16,6 +16,7 @@ export default defineConfig({
   build: {
     rollupOptions: {
       input: {
+        main: resolve(import.meta.dirname, "main.html"),
         panel: resolve(import.meta.dirname, "panel.html"),
         settings: resolve(import.meta.dirname, "settings.html"),
         stats: resolve(import.meta.dirname, "stats.html"),

@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "settings-dialog",
-  "description": "File picker for the settings window only",
-  "windows": ["settings"],
+  "description": "File picker for Settings only (its own window on macOS, a tab of main elsewhere)",
+  "windows": ["settings", "main"],
   "permissions": ["dialog:allow-open"]
 }

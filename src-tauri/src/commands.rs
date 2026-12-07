@@ -9,6 +9,7 @@ use crate::runtime::{self, AppState, StatusPayload};
 use crate::session::Mode;
 use crate::settings::{check_goal, check_presets, BlockedApp, Settings};
 use crate::stats::{Span, StatsView};
+use crate::windows::{self, MainOpen, Tab};
 
 type Res<T> = Result<T, String>;
 
@@ -244,13 +245,31 @@ fn bring_to_front(app: &AppHandle, window: &tauri::WebviewWindow) -> Res<()> {
     window.set_focus().map_err(|e| e.to_string())
 }
 
-/// Show and focus the settings window, telling its page to refresh.
-pub fn show_settings(app: &AppHandle) -> Res<()> {
+/// Show and focus the window holding `tab`. On macOS that is the Settings or
+/// the Statistics window; on Windows and Linux, the one tabbed window, told
+/// which tab (and day) to show.
+fn show_tab(app: &AppHandle, tab: Tab, date: Option<NaiveDate>) -> Res<()> {
+    let label = windows::label_for(windows::ONE_WINDOW, tab);
     let window = app
-        .get_webview_window("settings")
-        .ok_or("settings window missing")?;
+        .get_webview_window(label)
+        .ok_or_else(|| format!("{label} window missing"))?;
+    let fresh = !window.is_visible().unwrap_or(false);
     bring_to_front(app, &window)?;
-    window.emit("settings-shown", ()).map_err(|e| e.to_string())
+    if windows::ONE_WINDOW {
+        return app
+            .emit_to(label, "main-open", MainOpen { tab, date, fresh })
+            .map_err(|e| e.to_string());
+    }
+    match tab {
+        Tab::Settings => window.emit("settings-shown", ()),
+        Tab::Stats => app.emit_to(label, "stats-open", date),
+    }
+    .map_err(|e| e.to_string())
+}
+
+/// Show and focus Settings, telling its page to refresh.
+pub fn show_settings(app: &AppHandle) -> Res<()> {
+    show_tab(app, Tab::Settings, None)
 }
 
 #[tauri::command]
@@ -258,14 +277,9 @@ pub fn open_settings(app: AppHandle) -> Res<()> {
     show_settings(&app)
 }
 
-/// Show and focus the statistics window, optionally on a given day.
+/// Show and focus Statistics, optionally on a given day.
 pub fn show_stats(app: &AppHandle, date: Option<NaiveDate>) -> Res<()> {
-    let window = app
-        .get_webview_window("stats")
-        .ok_or("stats window missing")?;
-    bring_to_front(app, &window)?;
-    app.emit_to("stats", "stats-open", date)
-        .map_err(|e| e.to_string())
+    show_tab(app, Tab::Stats, date)
 }
 
 #[tauri::command]
@@ -273,12 +287,19 @@ pub fn open_stats(app: AppHandle, date: Option<NaiveDate>) -> Res<()> {
     show_stats(&app, date)
 }
 
+/// ⌘W in Statistics, Ctrl+W in the tabbed window: hide it, as its close
+/// button does (which, for the tabbed window, also ends onboarding).
 #[tauri::command]
 pub fn close_stats(app: AppHandle) -> Res<()> {
+    let label = windows::label_for(windows::ONE_WINDOW, Tab::Stats);
     let window = app
-        .get_webview_window("stats")
-        .ok_or("stats window missing")?;
-    window.hide().map_err(|e| e.to_string())
+        .get_webview_window(label)
+        .ok_or_else(|| format!("{label} window missing"))?;
+    window.hide().map_err(|e| e.to_string())?;
+    if windows::hides_on_close(label) == Some(true) {
+        crate::finish_onboarding(&app);
+    }
+    Ok(())
 }
 
 /// Why "open at login" can't point at this copy of the app, if it can't.
