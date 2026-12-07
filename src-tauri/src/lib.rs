@@ -47,8 +47,29 @@ pub(crate) fn finish_onboarding(app: &tauri::AppHandle) {
     tray::show_panel(app);
 }
 
+/// First launch on macOS and Linux: install the site helper with one system
+/// dialog, so focus sessions never ask. Declining is final until the user
+/// clicks "Allow…" in Settings. (Windows does this from its installer.)
+fn install_site_helper_once(app: &tauri::AppHandle) {
+    let any = site_guard::helper::installed_version(&site_guard::helper::version_file());
+    if cfg!(target_os = "windows") || any.is_some() || !site_guard::helper::supported() {
+        return;
+    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        if let Err(e) = commands::install_helper_now(&app) {
+            eprintln!("heron: site helper install failed: {e}");
+        }
+    });
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // The Windows installer runs `heron-focus --install-helper`.
+    let args: Vec<String> = std::env::args().collect();
+    if let Some(code) = site_guard::cli(&args) {
+        std::process::exit(code);
+    }
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             if let Some(panel) = app.get_webview_window("panel") {
@@ -103,6 +124,7 @@ pub fn run() {
                 if let Err(e) = commands::show_settings(app.handle()) {
                     eprintln!("heron: failed to show settings: {e}");
                 }
+                install_site_helper_once(app.handle());
             }
             Ok(())
         })
@@ -114,6 +136,8 @@ pub fn run() {
             commands::get_settings,
             commands::set_blocked,
             commands::set_blocked_sites,
+            commands::site_helper_offer,
+            commands::install_site_helper,
             commands::set_dnd_during_focus,
             commands::set_presets,
             commands::set_daily_goal,

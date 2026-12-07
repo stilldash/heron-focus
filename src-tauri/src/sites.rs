@@ -85,9 +85,14 @@ fn eol(hosts: &str) -> &'static str {
 
 /// The complete block for one session, ending with a line break.
 pub fn render_block(token: &str, sites: &[String], crlf: bool) -> String {
+    render_hosts(token, &host_names(sites), crlf)
+}
+
+/// A block for host names that are already expanded (`host_names`).
+pub fn render_hosts(token: &str, hosts: &[String], crlf: bool) -> String {
     let nl = if crlf { "\r\n" } else { "\n" };
     let mut b = format!("{OPEN}{token}{OPEN_TAIL}{nl}");
-    for h in host_names(sites) {
+    for h in hosts {
         b.push_str(&format!("0.0.0.0 {h}{nl}:: {h}{nl}"));
     }
     b.push_str(&format!("{CLOSE}{token}{nl}"));
@@ -135,6 +140,29 @@ pub fn apply_block(hosts: &str, token: &str, sites: &[String]) -> String {
     out
 }
 
+/// What the site helper writes: every Heron block removed, then one block
+/// per live request (token, expanded hosts), in token order. Requests
+/// without hosts get no block. Lines Heron didn't write are kept byte for
+/// byte, and a second pass changes nothing.
+pub fn sync_blocks(hosts: &str, live: &[(String, Vec<String>)]) -> String {
+    let mut live: Vec<&(String, Vec<String>)> =
+        live.iter().filter(|(_, h)| !h.is_empty()).collect();
+    live.sort_by(|a, b| a.0.cmp(&b.0));
+    live.dedup_by(|a, b| a.0 == b.0);
+    let mut out = remove_block(hosts, None);
+    if live.is_empty() {
+        return out;
+    }
+    let nl = eol(hosts);
+    if !out.is_empty() && !out.ends_with('\n') {
+        out.push_str(nl);
+    }
+    for (token, names) in live {
+        out.push_str(&render_hosts(token, names, nl == "\r\n"));
+    }
+    out
+}
+
 pub fn has_block(hosts: &str) -> bool {
     !block_tokens(hosts).is_empty()
 }
@@ -158,13 +186,25 @@ pub fn new_token() -> String {
     format!("{:08x}", (mix ^ (mix >> 32)) as u32)
 }
 
+/// The system hosts file. On Windows from `GetSystemDirectoryW`, never from
+/// an environment variable the user controls.
+#[cfg(target_os = "windows")]
 pub fn hosts_path() -> PathBuf {
-    if cfg!(target_os = "windows") {
-        let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
-        PathBuf::from(root).join("System32\\drivers\\etc\\hosts")
+    let mut buf = [0u16; 512];
+    let n =
+        unsafe { windows::Win32::System::SystemInformation::GetSystemDirectoryW(Some(&mut buf)) }
+            as usize;
+    let sys = if n > 0 && n < buf.len() {
+        PathBuf::from(String::from_utf16_lossy(&buf[..n]))
     } else {
-        PathBuf::from("/etc/hosts")
-    }
+        PathBuf::from("C:\\Windows\\System32")
+    };
+    sys.join("drivers\\etc\\hosts")
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn hosts_path() -> PathBuf {
+    PathBuf::from("/etc/hosts")
 }
 
 #[cfg(test)]
@@ -258,6 +298,69 @@ mod tests {
             "# >>> Heron Focus 0a1b2c3d (managed, removed when focus ends)\n\
              0.0.0.0 x.com\n:: x.com\n0.0.0.0 www.x.com\n:: www.x.com\n0.0.0.0 m.x.com\n:: m.x.com\n\
              # <<< Heron Focus 0a1b2c3d\n"
+        );
+    }
+
+    fn live(items: &[(&str, &[&str])]) -> Vec<(String, Vec<String>)> {
+        items
+            .iter()
+            .map(|(t, h)| (t.to_string(), h.iter().map(|s| s.to_string()).collect()))
+            .collect()
+    }
+
+    #[test]
+    fn sync_blocks_one_block_per_live_request() {
+        let orig = "127.0.0.1 localhost\n";
+        let stale = apply_block(orig, "dddddddd", &["old.com".into()]);
+        let got = sync_blocks(
+            &stale,
+            &live(&[("bbbbbbbb", &["y.com"]), ("aaaaaaaa", &["x.com"])]),
+        );
+        assert_eq!(
+            got,
+            format!(
+                "{orig}{}{}",
+                render_hosts("aaaaaaaa", &["x.com".into()], false),
+                render_hosts("bbbbbbbb", &["y.com".into()], false)
+            )
+        );
+        assert_eq!(block_tokens(&got), ["aaaaaaaa", "bbbbbbbb"]);
+        assert_eq!(
+            sync_blocks(
+                &got,
+                &live(&[("aaaaaaaa", &["x.com"]), ("bbbbbbbb", &["y.com"])])
+            ),
+            got
+        );
+    }
+
+    #[test]
+    fn sync_blocks_without_requests_only_strips() {
+        let orig = "# mine\r\n1.2.3.4 a.local";
+        assert_eq!(sync_blocks(orig, &[]), orig);
+        let with = apply_block(orig, "0a1b2c3d", &["x.com".into()]);
+        assert_eq!(sync_blocks(&with, &[]), format!("{orig}\r\n"));
+        assert_eq!(
+            sync_blocks(&with, &live(&[("aaaaaaaa", &[])])),
+            format!("{orig}\r\n")
+        );
+    }
+
+    #[test]
+    fn sync_blocks_crlf_and_idempotent() {
+        let orig = "127.0.0.1 localhost\r\n::1 localhost";
+        let l = live(&[("0a1b2c3d", &["x.com", "www.x.com"])]);
+        let once = sync_blocks(orig, &l);
+        assert!(
+            once.starts_with("127.0.0.1 localhost\r\n::1 localhost\r\n# >>> Heron Focus 0a1b2c3d")
+        );
+        assert!(once.contains("\r\n:: www.x.com\r\n") && once.ends_with("0a1b2c3d\r\n"));
+        assert_eq!(sync_blocks(&once, &l), once);
+        assert_eq!(
+            once,
+            apply_block(orig, "0a1b2c3d", &["x.com".into()])
+                .replace(":: m.x.com\r\n", "")
+                .replace("0.0.0.0 m.x.com\r\n", "")
         );
     }
 

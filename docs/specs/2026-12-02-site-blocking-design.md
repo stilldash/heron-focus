@@ -1,6 +1,50 @@
 # Site blocking during focus: design
 
-Status: draft for Aleksandr's approval, 2026-12-02.
+Status: draft for Aleksandr's approval, 2026-12-02. Updated 2026-12-07: the site helper
+(below) replaces the dialog per session.
+
+## Update 2026-12-07: one permission, at install
+A Windows tester saw a UAC dialog at every session start. Aleksandr's ruling: every
+permission is asked **once, at install time**, never per session and never when the list
+changes.
+
+- **Helper.** A tiny privileged helper is installed once, in a place only admins can write:
+  - macOS: `/Library/Application Support/HeronFocus/helper.sh` (root:wheel 755), run by the
+    LaunchDaemon `com.stilldash.heronfocus.helper` (`WatchPaths` on the spool, plus
+    `StartInterval` 5 for dead PIDs), installed by Heron's first launch with one
+    `osascript … with administrator privileges` dialog;
+  - Linux: `/usr/lib/heron-focus/helper` from the `.deb`/`.rpm` post-install script, or
+    `/usr/local/lib/heron-focus/helper` installed by Heron's first launch via one `pkexec`
+    (AppImage); run by the systemd service `heron-focus-helper.service` (a loop, every 2 s);
+  - Windows: `C:\Program Files\HeronFocus Helper\helper.ps1`, run by the SYSTEM scheduled
+    task `HeronFocus Helper` (at startup, loops every 2 s). The NSIS installer's post-install
+    hook runs `heron-focus --install-helper`, which shows one UAC dialog unless the current
+    helper is already there (so updates stay silent); the uninstaller removes it.
+- **Requests.** At session start Heron writes `<token>.req` (`pid <pid>`, then one
+  `host <name>` per expanded host) into the spool (`/Library/Application Support/HeronFocus/requests`,
+  `/var/lib/heron-focus/requests`, `C:\ProgramData\HeronFocus\requests`; users may create
+  files there and change only their own), and deletes it at session end and at launch.
+- **Sync.** On every change and every few seconds the helper rewrites hosts to hold exactly
+  one Heron block per request whose PID is alive and nothing else Heron-made; it drops
+  dead requests, never follows links, skips files over 64 KiB, validates every host with
+  the same rule as Heron, writes only when the content changes and then flushes DNS. Lines
+  Heron didn't write are never touched. The pure version is `sites::sync_blocks`; the
+  shell/PowerShell helpers are ports tested against it.
+- **Declined or missing.** Settings shows "Site blocking needs a one-time permission." with
+  **Allow…**. Until then, the per-session dialog below still works as before.
+  Any installed helper, even one older than the app, takes every request (the format is
+  stable; Settings offers **Allow…** to update it): the per-session watcher never runs next to
+  a helper, which would strip its block. Linux without systemd gets no offer.
+- **Hardening.** The sh helper never opens a request in the user-writable spool: it hard
+  links it (`ln -P`) into a root-only `state` folder and reads only a small regular file that
+  isn't root's. The Windows helper opens requests without following links, refuses a spool
+  or data folder that is a link or isn't owned by SYSTEM/Administrators, and resolves every
+  path itself; the Windows install never adopts an existing `ProgramData\HeronFocus` (it
+  moves it aside, never looks inside it, and creates a fresh folder with a protected ACL).
+  Where PowerShell can't load the helper's reader (Constrained Language Mode, WDAC), the
+  helper deletes its `version` file and exits, so Heron falls back to the per-session
+  dialog. Request files are 0600.
+- The rest of this document describes that per-session fallback.
 
 ## Why
 Heron closes distracting apps during focus. A Windows user's feedback: for him, all the
@@ -91,7 +135,8 @@ addresses. Aleksandr agreed it's worth building now, before the Apple Developer 
 ## Settings UI
 - A new section under the apps list, same native-Mac style:
   - title **Sites to block during focus**;
-  - a muted line **"Your computer will ask for permission when focus starts."**;
+  - only while the helper isn't installed, a muted line **"Site blocking needs a one-time
+    permission."** with an **Allow…** button;
   - a list of rows, one per site, with a remove ×;
   - an input with the placeholder `youtube.com` and an **Add** button (Enter also adds).
 - **Input normalization.** The input is turned into a bare host name:

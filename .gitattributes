@@ -1,0 +1,3 @@
+# Scripts run by sh must keep LF line endings on every checkout (Windows too).
+*.sh text eol=lf
+src-tauri/linux/* text eol=lf

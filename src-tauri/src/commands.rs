@@ -101,6 +101,32 @@ pub fn set_blocked_sites(state: State<'_, AppState>, sites: Vec<String>) -> Res<
     Ok(out)
 }
 
+/// Should Settings offer "Allow…"? The helper is supported here and is not
+/// installed (or is older than this build's).
+#[tauri::command]
+pub fn site_helper_offer() -> bool {
+    crate::site_guard::helper::offer_install()
+}
+
+/// Install the site helper (one system dialog). `false`: the user said no.
+#[tauri::command]
+pub async fn install_site_helper(app: AppHandle) -> Res<bool> {
+    let ok = tauri::async_runtime::spawn_blocking(move || install_helper_now(&app))
+        .await
+        .map_err(|e| e.to_string())??;
+    Ok(ok)
+}
+
+/// Shared by the command and first launch. Emits `site-helper` on success.
+pub fn install_helper_now(app: &AppHandle) -> Res<bool> {
+    let state = app.state::<AppState>();
+    let ok = crate::site_guard::install_helper(&state.dir)?;
+    if ok {
+        let _ = app.emit("site-helper", true);
+    }
+    Ok(ok)
+}
+
 /// What turning Do Not Disturb on led to.
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
