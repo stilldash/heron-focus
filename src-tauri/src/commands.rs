@@ -101,6 +101,32 @@ pub fn set_blocked_sites(state: State<'_, AppState>, sites: Vec<String>) -> Res<
     Ok(out)
 }
 
+/// Is the site helper installed, so sessions block sites without a dialog?
+#[tauri::command]
+pub fn get_site_helper() -> bool {
+    crate::site_guard::helper::installed()
+}
+
+/// Install the site helper (one system dialog). `false`: the user said no.
+#[tauri::command]
+pub async fn install_site_helper(app: AppHandle) -> Res<bool> {
+    let ok = tauri::async_runtime::spawn_blocking(move || install_helper_now(&app))
+        .await
+        .map_err(|e| e.to_string())??;
+    Ok(ok)
+}
+
+/// Shared by the command and first launch. Emits `site-helper` on success.
+pub fn install_helper_now(app: &AppHandle) -> Res<bool> {
+    let state = app.state::<AppState>();
+    let sites = state.settings.lock().unwrap().blocked_sites.clone();
+    let ok = crate::site_guard::install_helper(&state.dir, &sites)?;
+    if ok {
+        let _ = app.emit("site-helper", true);
+    }
+    Ok(ok)
+}
+
 /// What turning Do Not Disturb on led to.
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]

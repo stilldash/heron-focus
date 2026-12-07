@@ -8,7 +8,7 @@
 
 use super::{Guard, Job};
 
-const SH_COMMON: &str = r###"
+pub(super) const SH_COMMON: &str = r###"
 strip() { # $1: token to remove, empty for all Heron blocks; writes stdout
   nofinal=0
   if [ -s "$HOSTS" ] && [ "$(tail -c 1 "$HOSTS" | od -An -tx1 | tr -d ' \n')" != "0a" ]; then nofinal=1; fi
@@ -91,6 +91,14 @@ flush
             common = SH_COMMON,
         ),
         Job::Start(g) => sh_start(g),
+        Job::InstallHelper if cfg!(target_os = "macos") => super::helper_script::install_sh_macos(),
+        Job::InstallHelper => {
+            super::helper_script::install_sh_linux(super::helper::LINUX_HELPER_PATHS[1])
+        }
+        Job::UninstallHelper if cfg!(target_os = "macos") => {
+            super::helper_script::uninstall_sh_macos()
+        }
+        Job::UninstallHelper => super::helper_script::uninstall_sh_linux(),
     }
 }
 
@@ -146,7 +154,7 @@ exit 0
     )
 }
 
-const PS_COMMON: &str = r###"
+pub(super) const PS_COMMON: &str = r###"
 $ErrorActionPreference = 'Stop'
 $Open = '# >>> Heron Focus '
 $Tail = ' (managed, removed when focus ends)'
@@ -179,7 +187,7 @@ function Write-Hosts([string]$text) { [IO.File]::WriteAllBytes($HostsFile, $Lati
 function Flush { if (-not $env:HERON_GUARD_TEST) { ipconfig /flushdns | Out-Null } }
 "###;
 
-fn ps_quote(s: &str) -> String {
+pub(super) fn ps_quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "''"))
 }
 
@@ -194,6 +202,8 @@ fn ps_list(items: &[String]) -> String {
 /// PowerShell 5.1 for Windows. `Start` keeps running as the watcher.
 pub fn ps_script(job: &Job) -> String {
     match job {
+        Job::InstallHelper => super::helper_script::install_ps(),
+        Job::UninstallHelper => super::helper_script::uninstall_ps(),
         Job::Cleanup { hosts_file, tokens } => format!(
             r###"$HostsFile = {hosts}
 $Tokens = @({tokens})

@@ -1,4 +1,10 @@
-//! Blocking sites for the length of a focus session. One elevated script per
+//! Blocking sites for the length of a focus session.
+//!
+//! Preferred: the site helper (`helper`), installed once with one system
+//! dialog. A session then only writes a request file into the helper's spool
+//! and deletes it at the end; no dialog per session.
+//!
+//! Fallback while the helper isn't installed: one elevated script per
 //! session writes the hosts block, then stays alive as a watcher and removes
 //! it when Heron deletes the session's marker file or Heron's process dies.
 //! The script text is generated here and passed inline; it is never read
@@ -7,6 +13,8 @@
 //! folder, so links planted there can't redirect a privileged write.
 
 mod elevate;
+pub mod helper;
+pub mod helper_script;
 mod script;
 
 pub use elevate::{applescript_quote, ps_encoded, run_elevated, ElevateError};
@@ -41,6 +49,10 @@ pub enum Job {
         hosts_file: PathBuf,
         tokens: Vec<String>,
     },
+    /// Install (or update) the site helper. Idempotent.
+    InstallHelper,
+    /// Remove the site helper and every Heron block.
+    UninstallHelper,
 }
 
 /// A dead Heron's watcher notices within 2 s and removes its own block.
@@ -48,6 +60,7 @@ const WATCHER_GRACE: Duration = Duration::from_secs(5);
 
 /// Session start: create the marker, then ask for permission off the main
 /// thread. The session never waits for the dialog. No sites, no prompt.
+/// With the helper installed, this is only a request file: no dialog.
 pub fn begin(app: &AppHandle, dir: &Path, sites: &[String]) {
     if sites.is_empty() {
         return;
@@ -58,11 +71,20 @@ pub fn begin(app: &AppHandle, dir: &Path, sites: &[String]) {
         eprintln!("heron: site guard marker: {e}");
         return;
     }
+    let hosts = crate::sites::host_names(sites);
+    let pid = std::process::id();
+    if helper::installed() {
+        match helper::write_request(&helper::spool_dir(), &token, pid, &hosts) {
+            Ok(()) => return,
+            // Fall back to the per-session dialog rather than not blocking.
+            Err(e) => eprintln!("heron: site helper request: {e}"),
+        }
+    }
     let guard = Guard {
         token,
-        pid: std::process::id(),
+        pid,
         marker: marker.clone(),
-        hosts: crate::sites::host_names(sites),
+        hosts,
         hosts_file: crate::sites::hosts_path(),
     };
     let app = app.clone();
@@ -82,19 +104,82 @@ pub fn begin(app: &AppHandle, dir: &Path, sites: &[String]) {
     });
 }
 
-/// Session end, by any path: delete every marker so the watcher cleans up.
+/// Session end, by any path: delete every marker so the watcher cleans up,
+/// and the helper request of the same token so the helper does.
 /// Pure filesystem work, safe when idle.
 pub fn end(dir: &Path) {
+    end_in(dir, &helper::spool_dir());
+}
+
+fn end_in(dir: &Path, spool: &Path) {
+    for token in marker_tokens(dir) {
+        helper::remove_request(spool, &token);
+        let _ = std::fs::remove_file(marker_path(dir, &token));
+    }
+}
+
+/// Tokens of the session markers in Heron's data dir.
+fn marker_tokens(dir: &Path) -> Vec<String> {
     let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
+        return Vec::new();
     };
-    for e in entries.flatten() {
-        let name = e.file_name();
-        let name = name.to_string_lossy();
-        if name.starts_with("site-guard-") && name.ends_with(".on") {
-            let _ = std::fs::remove_file(e.path());
+    entries
+        .flatten()
+        .filter_map(|e| {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let t = name.strip_prefix("site-guard-")?.strip_suffix(".on")?;
+            valid_token(t).then(|| t.to_string())
+        })
+        .collect()
+}
+
+/// Install the helper with one system dialog. `Ok(false)`: the user said
+/// no. Blocking; call it off the main thread. A session running on the
+/// per-session watcher is handed over to the helper, so its block stays.
+pub fn install_helper(dir: &Path, sites: &[String]) -> Result<bool, String> {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static ASKING: AtomicBool = AtomicBool::new(false);
+    if ASKING.swap(true, Ordering::SeqCst) {
+        return Err("The permission dialog is already open.".into());
+    }
+    let res = run_elevated(&Job::InstallHelper);
+    ASKING.store(false, Ordering::SeqCst);
+    match res {
+        Ok(()) => {}
+        Err(ElevateError::Denied) => return Ok(false),
+        Err(ElevateError::Failed(e)) => return Err(e),
+    }
+    if !helper::installed() {
+        return Err("the site helper didn't install".into());
+    }
+    let hosts = crate::sites::host_names(sites);
+    if !hosts.is_empty() {
+        for token in marker_tokens(dir) {
+            let _ = helper::write_request(&helper::spool_dir(), &token, std::process::id(), &hosts);
         }
     }
+    Ok(true)
+}
+
+/// Installer entry points (`heron-focus --install-helper` from the Windows
+/// installer, `--uninstall-helper` from its uninstaller; they work on every
+/// system). `None`: not a helper command, start the app.
+pub fn cli(args: &[String]) -> Option<i32> {
+    let job = match args.get(1).map(String::as_str) {
+        Some("--install-helper") if helper::installed() => return Some(0),
+        Some("--install-helper") => Job::InstallHelper,
+        Some("--uninstall-helper") if !helper::version_file().exists() => return Some(0),
+        Some("--uninstall-helper") => Job::UninstallHelper,
+        _ => return None,
+    };
+    Some(match run_elevated(&job) {
+        Ok(()) => 0,
+        Err(ElevateError::Denied) => 1,
+        Err(ElevateError::Failed(e)) => {
+            eprintln!("heron: site helper: {e}");
+            2
+        }
+    })
 }
 
 fn hosts_tokens(hosts_file: &Path) -> Vec<String> {
@@ -103,11 +188,16 @@ fn hosts_tokens(hosts_file: &Path) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// Launch: markers left by a crash are deleted so old watchers stop. A
-/// block still there after they had time to clean up was left by a power
-/// loss or a killed watcher, and is removed with one prompt.
+/// Launch: markers (and helper requests) left by a crash are deleted so old
+/// watchers stop. With the helper installed that's all: it removes blocks
+/// without a live request itself. Otherwise a block still there after the
+/// watchers had time to clean up was left by a power loss or a killed
+/// watcher, and is removed with one prompt.
 pub fn cleanup_leftovers(dir: &Path) {
     end(dir);
+    if helper::installed() {
+        return;
+    }
     let hosts_file = crate::sites::hosts_path();
     if hosts_tokens(&hosts_file).is_empty() {
         return;
@@ -142,6 +232,7 @@ fn safe_path(p: &Path) -> bool {
 /// Everything that goes into a script, checked before it is generated.
 pub fn check_inputs(job: &Job) -> Result<(), String> {
     match job {
+        Job::InstallHelper | Job::UninstallHelper => {}
         Job::Cleanup { hosts_file, tokens } => {
             if !safe_path(hosts_file) {
                 return Err("unsafe hosts path".into());
@@ -188,12 +279,37 @@ mod tests {
     #[test]
     fn end_is_noop_when_idle_and_removes_markers() {
         let d = tempfile::TempDir::new().unwrap();
-        end(d.path());
+        let spool = d.path().join("spool");
+        end_in(d.path(), &spool);
         let m = marker_path(d.path(), "0a1b2c3d");
         std::fs::write(&m, "").unwrap();
         std::fs::write(d.path().join("settings.json"), "{}").unwrap();
-        end(d.path());
+        end_in(d.path(), &spool);
         assert!(!m.exists() && d.path().join("settings.json").exists());
+    }
+
+    #[test]
+    fn end_removes_matching_helper_requests() {
+        let d = tempfile::TempDir::new().unwrap();
+        let spool = d.path().join("spool");
+        std::fs::create_dir(&spool).unwrap();
+        let hosts = vec!["x.com".to_string()];
+        helper::write_request(&spool, "0a1b2c3d", 5, &hosts).unwrap();
+        helper::write_request(&spool, "bbbbbbbb", 5, &hosts).unwrap();
+        std::fs::write(marker_path(d.path(), "0a1b2c3d"), "").unwrap();
+        std::fs::write(d.path().join("site-guard-x';y.on"), "").unwrap();
+        end_in(d.path(), &spool);
+        assert!(!helper::request_path(&spool, "0a1b2c3d").exists());
+        assert!(!marker_path(d.path(), "0a1b2c3d").exists());
+        // Another user's (or session's) request without our marker stays.
+        assert!(helper::request_path(&spool, "bbbbbbbb").exists());
+        assert!(d.path().join("site-guard-x';y.on").exists());
+    }
+
+    #[test]
+    fn cli_ignores_other_args() {
+        assert_eq!(cli(&["heron".into()]), None);
+        assert_eq!(cli(&["heron".into(), "--autostart".into()]), None);
     }
 
     #[test]

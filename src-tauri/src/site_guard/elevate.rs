@@ -131,17 +131,19 @@ fn platform(job: &Job) -> Result<(), ElevateError> {
     if process.is_invalid() {
         return Ok(());
     }
-    // A Start job keeps running as the watcher; only Cleanup is waited on.
+    // A Start job keeps running as the watcher; the others are waited on.
     let result = match job {
         Job::Start(_) => Ok(()),
-        Job::Cleanup { .. } => unsafe {
+        Job::Cleanup { .. } | Job::InstallHelper | Job::UninstallHelper => unsafe {
             let _ = WaitForSingleObject(process, INFINITE);
             let mut code = 0u32;
             let _ = GetExitCodeProcess(process, &mut code);
             if code == 0 {
                 Ok(())
             } else {
-                Err(ElevateError::Failed(format!("cleanup exited with {code}")))
+                Err(ElevateError::Failed(format!(
+                    "elevated job exited with {code}"
+                )))
             }
         },
     };

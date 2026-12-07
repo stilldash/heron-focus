@@ -121,6 +121,10 @@ export const setBlockedSites = (sites: string[]) =>
   invoke<string[]>("set_blocked_sites", { sites });
 /** "needsShortcut": the Heron Focus shortcut isn't added yet; with `offer`,
  *  the system's Add Shortcut sheet was opened and the setting stays off. */
+/** The site helper is installed: sessions block sites without a dialog. */
+export const getSiteHelper = () => invoke<boolean>("get_site_helper");
+/** One system dialog; false when the user declines. */
+export const installSiteHelper = () => invoke<boolean>("install_site_helper");
 export const setDndDuringFocus = (enabled: boolean, offer: boolean) =>
   invoke<"on" | "off" | "needsShortcut">("set_dnd_during_focus", { enabled, offer });
 export const listCandidateApps = () => invoke<CandidateApp[]>("list_candidate_apps");

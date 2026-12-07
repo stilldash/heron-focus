@@ -1,5 +1,6 @@
 // The Settings view: its own window on macOS (settings.ts), a tab of the one
 // Heron window on Windows and Linux (main.ts).
+import { listen } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
 import {
   appFromPath,
@@ -9,7 +10,9 @@ import {
   DEFAULT_SHORTCUT,
   formatShortcut,
   getSettings,
+  getSiteHelper,
   getStatus,
+  installSiteHelper,
   setBlockedSites,
   GOAL_MAX,
   heldModifiers,
@@ -381,12 +384,35 @@ async function saveSites(next: string[], fromInput: boolean) {
   render();
 }
 
+// The site helper: one system permission, then no dialog per session.
+let siteHelper = true;
+let askingHelper = false;
+
+async function allowSiteHelper() {
+  askingHelper = true;
+  render();
+  try {
+    siteHelper = await installSiteHelper();
+  } catch (e) {
+    siteMessage = errText(e);
+  }
+  askingHelper = false;
+  render();
+}
+
+/** Nothing when the helper is installed; otherwise the one-time ask. */
+function siteHelperNote(): HTMLElement[] {
+  if (siteHelper) return [];
+  const p = el("p", "hint", "Site blocking needs a one-time permission. ");
+  const allow = button("Allow…", "link inline", () => void allowSiteHelper());
+  allow.disabled = askingHelper;
+  p.append(allow);
+  return [p];
+}
+
 function sitesSection(): HTMLElement {
   const section = el("section", "sites");
-  section.append(
-    el("h2", "section-title", "Sites to block during focus"),
-    el("p", "hint", "Your computer will ask for permission when focus starts."),
-  );
+  section.append(el("h2", "section-title", "Sites to block during focus"), ...siteHelperNote());
   if (settings.blockedSites.length > 0) {
     const ul = el("ul", "apps");
     for (const site of settings.blockedSites) {
@@ -877,13 +903,15 @@ function render() {
 async function init() {
   const seen = rev;
   try {
-    const [loaded, shortcutProblem, status] = await Promise.all([
+    const [loaded, shortcutProblem, status, helper] = await Promise.all([
       getSettings(),
       shortcutError(),
       getStatus(),
+      getSiteHelper(),
     ]);
     if (seen !== rev) return;
     settings = loaded;
+    siteHelper = helper;
     sessionRunning = status.status.state === "running";
     if (loaded.shortcut) lastShortcut = loaded.shortcut;
     if (loaded.dailyGoalMinutes > 0) lastGoal = loaded.dailyGoalMinutes;
@@ -916,6 +944,11 @@ window.addEventListener("blur", stopRecording);
 export function mountSettings(el: HTMLElement, visible: () => boolean = () => true) {
   root = el;
   onScreen = visible;
+  // The site helper was installed (first launch or "Allow…").
+  void listen("site-helper", () => {
+    siteHelper = true;
+    render();
+  });
   void init();
 }
 
