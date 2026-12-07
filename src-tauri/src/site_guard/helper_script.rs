@@ -375,7 +375,12 @@ $Data = [IO.Path]::GetDirectoryName($Spool)
 # Requests are opened without following links (FILE_FLAG_OPEN_REPARSE_POINT),
 # with identification-only impersonation (SECURITY_SQOS_PRESENT), sharing
 # read, write and delete so Heron can always remove its request, and only a
-# small regular disk file is read.
+# small regular disk file is read. Where Add-Type is not allowed (Constrained
+# Language Mode, WDAC) the helper can't read requests safely: it removes its
+# version file, so Heron treats it as not installed and falls back to the
+# per-session dialog, and exits cleanly without touching hosts (it can't have
+# written any block).
+try {
 Add-Type -TypeDefinition @'
 using System;
 using System.IO;
@@ -416,6 +421,12 @@ public static class HeronRequest {
   }
 }
 '@
+} catch {
+  if (-not $Once) {
+    try { [IO.File]::Delete([IO.Path]::Combine($Data, 'version')) } catch { }
+  }
+  exit 0
+}
 function Test-HostName([string]$h) {
   if ($h.Length -gt 253 -or -not $h.Contains('.')) { return $false }
   foreach ($l in $h.Split('.')) {
@@ -573,12 +584,18 @@ if (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue) {
 $Text = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('@HELPER_B64@'))
 [IO.File]::WriteAllText($Helper, $Text, (New-Object Text.UTF8Encoding $true))
 # Users may create folders in ProgramData, so an existing HeronFocus is never
-# adopted: it is moved aside (the install stops if that fails) and removed
-# without following any link in it; a fresh one is made.
+# adopted: it is moved aside (the install stops if that fails) and a fresh one
+# is made. Nothing inside the moved-aside folder is ever touched: its owner
+# could swap a subfolder for a junction mid-walk. It is removed only if
+# empty (one non-recursive delete), else left as HeronFocus.old-*.
 if ($null -ne (Get-Attrs $Data)) {
   $Aside = $Data + '.old-' + [Guid]::NewGuid().ToString('N')
-  if ((Get-Attrs $Data) -band [IO.FileAttributes]::Directory) { [IO.Directory]::Move($Data, $Aside) } else { [IO.File]::Move($Data, $Aside) }
-  try { Remove-Tree $Aside } catch { }
+  if ((Get-Attrs $Data) -band [IO.FileAttributes]::Directory) {
+    [IO.Directory]::Move($Data, $Aside)
+    try { [IO.Directory]::Delete($Aside, $false) } catch { }
+  } else {
+    [IO.File]::Move($Data, $Aside)
+  }
 }
 New-SafeDir $Data (New-Dacl @(
   (New-Rule $SysSid 'FullControl' $Both $NoProp),
@@ -920,6 +937,33 @@ mod tests {
         assert!(install.contains("SetAccessRuleProtection($true, $false)"));
         assert!(!install.contains("icacls"));
         assert!(!uninstall_ps().contains("-Recurse"));
+        // The moved-aside folder may belong to someone else: never walked.
+        for l in install.lines().filter(|l| l.contains("$Aside")) {
+            assert!(
+                !l.contains("Remove-Tree")
+                    && !l.contains("-Recurse")
+                    && !l.contains("Delete($Aside, $true)"),
+                "{l}"
+            );
+            assert!(!l.contains("GetFileSystemEntries"), "{l}");
+        }
+        assert!(install.contains("[IO.Directory]::Delete($Aside, $false)"));
+        let calls: Vec<&str> = install
+            .lines()
+            .filter(|l| {
+                l.contains("Remove-Tree")
+                    && !l.trim_start().starts_with("function")
+                    && !l.trim_start().starts_with('#')
+            })
+            .collect();
+        // Only Remove-Tree's own recursion, never a call in the install.
+        assert!(
+            calls.iter().all(|l| l.contains("Remove-Tree $c")),
+            "{calls:?}"
+        );
+        // Without Add-Type the helper stands down instead of failing open.
+        let h = helper_ps();
+        assert!(h.contains("try {\nAdd-Type") && h.contains("'version')) } catch { }"));
     }
 
     #[cfg(unix)]

@@ -40,7 +40,10 @@ changes.
   isn't root's. The Windows helper opens requests without following links, refuses a spool
   or data folder that is a link or isn't owned by SYSTEM/Administrators, and resolves every
   path itself; the Windows install never adopts an existing `ProgramData\HeronFocus` (it
-  moves it aside and creates a fresh folder with a protected ACL). Request files are 0600.
+  moves it aside, never looks inside it, and creates a fresh folder with a protected ACL).
+  Where PowerShell can't load the helper's reader (Constrained Language Mode, WDAC), the
+  helper deletes its `version` file and exits, so Heron falls back to the per-session
+  dialog. Request files are 0600.
 - The rest of this document describes that per-session fallback.
 
 ## Why
