@@ -65,7 +65,9 @@ don't load, and on macOS Do Not Disturb is on. Press **Stop** whenever you want.
 - **A statistics window.** Your week against the goal, each day's sessions on a timeline,
   your busiest days and the hours you focus best. On macOS, Statistics and Settings are two
   windows; on Windows and Linux they are two tabs of one Heron window.
-- **Private.** No account, no cloud, no telemetry. Your data stays on your computer.
+- **Private.** No account, no cloud, no telemetry. Your data stays on your computer; the
+  only network request is an update check on GitHub. See the
+  [privacy policy](https://heron.stilldash.com/privacy).
 
 <table align="center">
   <tr>
