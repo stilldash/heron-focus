@@ -142,3 +142,13 @@ h2 { font-size: 1.75rem; line-height: 1.15; font-weight: 700; }
   .pair { flex-direction: column; }
   .pair picture:first-child { max-width: 280px; }
 }
+
+/* ---------- privacy and terms ---------- */
+.legal-head { padding: clamp(48px, 8vh, 88px) var(--pad) 0; display: grid; gap: 14px; justify-items: start; }
+.legal-head .home { display: inline-flex; align-items: center; gap: 10px; color: var(--text); text-decoration: none; font-weight: 700; }
+.legal-head .home img { width: 40px; height: 40px; }
+.legal-head h1 { font-size: clamp(2.2rem, 4vw, 3rem); }
+.legal-head .updated { margin: 0; color: var(--muted); font-size: 1rem; }
+.legal .row { padding-top: clamp(40px, 5vw, 64px); }
+.legal .facts { margin-bottom: 1.1em; }
+.legal code { word-break: break-all; }

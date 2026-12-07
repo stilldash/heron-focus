@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Privacy Policy · Heron Focus</title>
+  <meta name="description" content="How Heron Focus handles your data: everything stays on your computer; the app only checks GitHub for updates.">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#f4f5f5" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0f1011" media="(prefers-color-scheme: dark)">
+  <link rel="canonical" href="https://heron.stilldash.com/privacy">
+
+
+  <link rel="icon" href="/img/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="/img/favicon-32.png" type="image/png" sizes="32x32">
+  <link rel="apple-touch-icon" href="/img/apple-touch-icon.png">
+  <link rel="preload" href="/fonts/alegreya-sans-400-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <main id="main" class="legal">
+    <header class="legal-head">
+      <a class="home" href="/"><img src="/img/icon-256.png" width="40" height="40" alt="">Heron Focus</a>
+      <h1>Privacy Policy</h1>
+      <p class="updated">Last updated: December 7, 2026</p>
+    </header>
+
+    <section class="row" aria-labelledby="p-short">
+      <h2 id="p-short">In short</h2>
+      <div class="body">
+        <p>Heron Focus has no account, no analytics, no ads and no telemetry. Your settings and sessions stay on your computer. The only thing the app sends over the network is a check for new versions on GitHub.</p>
+      </div>
+    </section>
+
+    <section class="row" aria-labelledby="p-local">
+      <h2 id="p-local">On your computer</h2>
+      <div class="body">
+        <p>Heron keeps three small files in its app data folder: <code>settings.json</code> (the apps and sites you picked, countdowns, goal, shortcut), <code>sessions.json</code> (when each focus session started and ended) and <code>heartbeat.json</code> (the running session, so it survives a crash).</p>
+        <dl class="facts">
+          <dt>macOS</dt><dd><code>~/Library/Application Support/com.stilldash.heronfocus</code></dd>
+          <dt>Windows</dt><dd><code>%APPDATA%\com.stilldash.heronfocus</code></dd>
+          <dt>Linux</dt><dd><code>~/.local/share/com.stilldash.heronfocus</code></dd>
+        </dl>
+        <p>Delete the folder to erase everything. We never see these files.</p>
+        <p>To block sites, a small helper installed with your permission adds lines to your computer's hosts file during a session and removes them afterwards. While a session runs, the list of blocked sites also sits in a request file in a system folder; it is deleted when the session ends. On macOS, Do Not Disturb is switched by a shortcut that runs on your Mac. If your Focus status is shared across your Apple devices, Apple syncs it as it always does.</p>
+      </div>
+    </section>
+
+    <section class="row" aria-labelledby="p-net">
+      <h2 id="p-net">Over the network</h2>
+      <div class="body">
+        <p>About a minute after launch and then every six hours, Heron asks GitHub whether a newer version exists. An update is downloaded from GitHub only when you click <b>Update</b>. These requests carry nothing about you or your sessions, but GitHub receives the usual technical data of any web request, such as your IP address, under <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub's privacy statement</a>.</p>
+        <p>Nothing else leaves your computer.</p>
+      </div>
+    </section>
+
+    <section class="row" aria-labelledby="p-site">
+      <h2 id="p-site">This website</h2>
+      <div class="body">
+        <p>heron.stilldash.com uses no cookies, analytics or advertising. It is served by Cloudflare, which processes standard technical data such as IP addresses to deliver and protect the site, under <a href="https://www.cloudflare.com/privacypolicy/">Cloudflare's privacy policy</a>. To show the right download for your computer, your browser asks GitHub for the latest release and keeps the answer for ten minutes in its session storage.</p>
+      </div>
+    </section>
+
+    <section class="row" aria-labelledby="p-mail">
+      <h2 id="p-mail">Email and issues</h2>
+      <div class="body">
+        <p>If you write to <a href="mailto:hello@stilldash.com">hello@stilldash.com</a>, we use your message and address only to reply and do not share them. Issues and discussions on GitHub are public and follow GitHub's terms.</p>
+      </div>
+    </section>
+
+    <section class="row" aria-labelledby="p-change">
+      <h2 id="p-change">Changes</h2>
+      <div class="body">
+        <p>If this policy changes, we update this page and its date. Heron's source code is <a href="https://github.com/stilldash/heron-focus">public</a>, so you can check every claim above.</p>
+      </div>
+    </section>
+
+  </main>
+
+  <footer class="row foot">
+    <p>Made by <a href="https://stilldash.com">Still Dash</a>.</p>
+    <p class="body links">
+      <a href="/">Home</a>
+      <a href="/privacy">Privacy</a>
+      <a href="/terms">Terms</a>
+      <a href="https://github.com/stilldash/heron-focus">Source</a>
+      <a href="mailto:hello@stilldash.com">hello@stilldash.com</a>
+    </p>
+  </footer>
+</body>
+</html>
