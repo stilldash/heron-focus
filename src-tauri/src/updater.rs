@@ -161,6 +161,9 @@ mod tests {
             updating: true,
         })
         .unwrap();
-        assert_eq!(v, serde_json::json!({ "version": "0.1.30", "updating": true }));
+        assert_eq!(
+            v,
+            serde_json::json!({ "version": "0.1.30", "updating": true })
+        );
     }
 }
