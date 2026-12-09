@@ -150,6 +150,17 @@ export const GOAL_MAX = 960;
 export const DEFAULT_SHORTCUT = "CommandOrControl+Alt+F";
 export const DEFAULT_GOAL = 180;
 
+export interface UpdateInfo {
+  version: string;
+  updating: boolean;
+}
+
+/** The newer version on offer, if any. Nothing downloads until installUpdate. */
+export const getUpdate = () => invoke<UpdateInfo | null>("get_update");
+export const installUpdate = () => invoke<void>("install_update");
+export const onUpdate = (cb: (u: UpdateInfo | null) => void): Promise<UnlistenFn> =>
+  listen<UpdateInfo | null>("update", (e) => cb(e.payload));
+
 export const onStatus = (cb: (p: StatusPayload) => void): Promise<UnlistenFn> =>
   listen<StatusPayload>("status", (e) => cb(e.payload));
 

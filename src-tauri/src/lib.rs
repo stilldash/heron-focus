@@ -152,6 +152,8 @@ pub fn run() {
             commands::get_stats,
             commands::open_stats,
             commands::close_stats,
+            commands::get_update,
+            commands::install_update,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Heron Focus");
