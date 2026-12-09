@@ -163,6 +163,13 @@ svg.heron {
   letter-spacing: 0.02em;
   color: var(--fg);
 }
+header.brand button.update {
+  margin-left: auto;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 600;
+}
 main.idle {
   gap: 10px;
   padding: 12px 16px 14px;

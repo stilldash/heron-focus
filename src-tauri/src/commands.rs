@@ -372,3 +372,15 @@ mod tests {
         }
     }
 }
+
+/// The update the panel should offer, if any.
+#[tauri::command]
+pub fn get_update(app: AppHandle) -> Option<crate::updater::UpdateInfo> {
+    crate::updater::info(&app)
+}
+
+/// Panel click on "Update to X": same as the tray item.
+#[tauri::command]
+pub fn install_update(app: AppHandle) {
+    crate::updater::install(&app);
+}

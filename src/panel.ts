@@ -4,13 +4,17 @@ import { shortHours } from "./format";
 import {
   clock,
   getStatus,
+  getUpdate,
+  installUpdate,
   minutesLabel,
   onStatus,
+  onUpdate,
   openSettings,
   openStats,
   startSession,
   stopSession,
   type StatusPayload,
+  type UpdateInfo,
 } from "./api";
 
 followSystemAccent();
@@ -26,6 +30,7 @@ let current: StatusPayload = {
   week: [],
 };
 let receivedAt = performance.now();
+let update: UpdateInfo | null = null;
 let timeEl: HTMLElement | null = null;
 let barEl: HTMLElement | null = null;
 
@@ -107,7 +112,22 @@ function tick() {
 function header(): HTMLElement {
   const h = el("header", "brand");
   h.append(icon("heron", "18 18 70 74", HERON), el("span", "wordmark", "Heron"));
+  if (update) {
+    const b = button(
+      update.updating ? "Updating…" : `Update to ${update.version}`,
+      "update",
+      () => run(installUpdate()),
+    );
+    b.disabled = update.updating;
+    h.append(b);
+  }
   return h;
+}
+
+function applyUpdate(u: UpdateInfo | null) {
+  update = u;
+  const old = app.querySelector("header.brand");
+  if (old) old.replaceWith(header());
 }
 
 function idleView(main: HTMLElement) {
@@ -295,5 +315,7 @@ async function refresh() {
 render();
 void refresh();
 void onStatus(apply);
+void getUpdate().then(applyUpdate, (e) => console.error(e));
+void onUpdate(applyUpdate);
 window.addEventListener("focus", () => void refresh());
 setInterval(tick, 1000);

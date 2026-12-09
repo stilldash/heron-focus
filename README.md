@@ -129,7 +129,8 @@ for the full design.
 
 ## Install
 
-Every commit to `main` publishes a new build. Get the newest one from the website,
+Every commit to `main` publishes a new build. Heron checks for a newer one every few hours
+and shows **Update to X** in the panel and the tray menu; nothing downloads until you click it. Get the newest one from the website,
 [heron.stilldash.com](https://heron.stilldash.com), or straight from the
 [latest release](https://github.com/stilldash/heron-focus/releases/latest).
 
