@@ -60,20 +60,21 @@ fn scan_dir(dir: &Path) -> Vec<PathBuf> {
 }
 
 fn running_regular() -> Vec<(String, String)> {
-    let workspace = NSWorkspace::sharedWorkspace();
-    workspace
-        .runningApplications()
-        .iter()
-        .filter(|a| a.activationPolicy() == NSApplicationActivationPolicy::Regular)
-        .filter_map(|a| {
-            let id = a.bundleIdentifier()?.to_string();
-            let name = a
-                .localizedName()
-                .map(|n| n.to_string())
-                .unwrap_or_else(|| id.clone());
-            Some((id, name))
-        })
-        .collect()
+    autoreleasepool(|_| {
+        NSWorkspace::sharedWorkspace()
+            .runningApplications()
+            .iter()
+            .filter(|a| a.activationPolicy() == NSApplicationActivationPolicy::Regular)
+            .filter_map(|a| {
+                let id = a.bundleIdentifier()?.to_string();
+                let name = a
+                    .localizedName()
+                    .map(|n| n.to_string())
+                    .unwrap_or_else(|| id.clone());
+                Some((id, name))
+            })
+            .collect()
+    })
 }
 
 pub fn candidate_apps() -> Vec<CandidateApp> {

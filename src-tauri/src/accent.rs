@@ -12,14 +12,18 @@ pub fn system_accent() -> Option<i64> {
 
 #[cfg(target_os = "macos")]
 fn read() -> Option<i64> {
+    use objc2::rc::autoreleasepool;
     use objc2_foundation::{NSString, NSUserDefaults};
 
-    let defaults = NSUserDefaults::standardUserDefaults();
-    let key = NSString::from_str("AppleAccentColor");
-    // integerForKey returns 0 (red) for a missing key, so check presence first.
-    defaults.objectForKey(&key)?;
-    let index = defaults.integerForKey(&key) as i64;
-    (-1..=6).contains(&index).then_some(index)
+    // Tauri commands run off the main thread, with no pool to drain.
+    autoreleasepool(|_| {
+        let defaults = NSUserDefaults::standardUserDefaults();
+        let key = NSString::from_str("AppleAccentColor");
+        // integerForKey returns 0 (red) for a missing key, so check presence first.
+        defaults.objectForKey(&key)?;
+        let index = defaults.integerForKey(&key) as i64;
+        (-1..=6).contains(&index).then_some(index)
+    })
 }
 
 #[cfg(not(target_os = "macos"))]

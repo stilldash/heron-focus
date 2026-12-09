@@ -1,7 +1,13 @@
 //! macOS `ProcessControl` over NSWorkspace / NSRunningApplication.
 //! Polite close only: `terminate()` then `hide()`; never force-terminates.
+//!
+//! Every call runs inside its own autorelease pool. These run on the core
+//! loop's thread, which has no run loop to drain autoreleased objects, so
+//! without a pool each 300 ms sweep leaked the whole running-apps array
+//! (about 1 GB after six days).
 
 use super::{CloseError, ProcessControl, RunningApp};
+use objc2::rc::autoreleasepool;
 use objc2_app_kit::{NSRunningApplication, NSWorkspace};
 
 /// Stateless: NSWorkspace is fetched on every call so this stays `Send`.
@@ -13,41 +19,46 @@ fn lookup(app: &RunningApp) -> Option<objc2::rc::Retained<NSRunningApplication>>
 
 impl ProcessControl for MacControl {
     fn running(&self) -> Vec<RunningApp> {
-        let workspace = NSWorkspace::sharedWorkspace();
-        workspace
-            .runningApplications()
-            .iter()
-            .filter_map(|a| {
-                let id = a.bundleIdentifier()?.to_string();
-                let name = a
-                    .localizedName()
-                    .map(|n| n.to_string())
-                    .unwrap_or_else(|| id.clone());
-                Some(RunningApp {
-                    pid: u32::try_from(a.processIdentifier()).ok()?,
-                    id,
-                    name,
+        autoreleasepool(|_| {
+            NSWorkspace::sharedWorkspace()
+                .runningApplications()
+                .iter()
+                .filter_map(|a| {
+                    let id = a.bundleIdentifier()?.to_string();
+                    let name = a
+                        .localizedName()
+                        .map(|n| n.to_string())
+                        .unwrap_or_else(|| id.clone());
+                    Some(RunningApp {
+                        pid: u32::try_from(a.processIdentifier()).ok()?,
+                        id,
+                        name,
+                    })
                 })
-            })
-            .collect()
+                .collect()
+        })
     }
 
     fn request_quit(&self, app: &RunningApp) -> Result<(), CloseError> {
-        let Some(running) = lookup(app) else {
-            return Err(CloseError::Gone);
-        };
-        if !running.terminate() && running.isTerminated() {
-            return Err(CloseError::Gone);
-        }
-        Ok(())
+        autoreleasepool(|_| {
+            let Some(running) = lookup(app) else {
+                return Err(CloseError::Gone);
+            };
+            if !running.terminate() && running.isTerminated() {
+                return Err(CloseError::Gone);
+            }
+            Ok(())
+        })
     }
 
     fn suppress(&self, app: &RunningApp) -> Result<(), CloseError> {
-        let Some(running) = lookup(app) else {
-            return Err(CloseError::Gone);
-        };
-        running.hide();
-        Ok(())
+        autoreleasepool(|_| {
+            let Some(running) = lookup(app) else {
+                return Err(CloseError::Gone);
+            };
+            running.hide();
+            Ok(())
+        })
     }
 }
 
